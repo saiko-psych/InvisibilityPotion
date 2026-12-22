@@ -13,7 +13,9 @@ using UnityEngine;
 //   1. Importer: scale 1, no cameras/lights/animation/colliders, read/write off.
 //   2. Import once with embedded Standard materials to read the Blender colours (_Color, alpha, emission).
 //   3. Create or update one Assets/Materials/<name>.mat per material name (shared across FBX files) with a JVLmock_ stump
-//      shader (see ShaderFor), then remap the FBX materials to those .mat files by name and reimport.
+//      shader (see ShaderFor), then remap the FBX materials to those .mat files by name and reimport. A material with a pixel
+//      texture (Assets/Textures/<name>.png, 0.5.0; <name>_e.png = emission map) gets it with a white _Color; the others stay
+//      flat colours on ip_white.
 //   4. Prefab Assets/Prefabs/<PrefabName>.prefab:
 //        items (bottle_, bowl_, goggles_, ingredient_):  root -> attach -> model (FBX hierarchy, anchors as imported)
 //        plants:                            root -> model
@@ -40,8 +42,10 @@ public static class AssetSetup
 
     // Blender's FBX exporter writes EmissiveColor (0,0,0) for Principled emission, so the strength is read from the MATS tables
     // of tools/blender/make_*.py: "name": ((r, g, b, a), roughness, metallic, emission[, alpha]). Emission = colour x strength.
-    static readonly Regex MatsEntry = new Regex(@"""(\w+)"":\s*\(\(([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*[\d.]+\),\s*[\d.]+,\s*[\d.]+,\s*([\d.]+)");
+    static readonly Regex MatsEntry = new Regex(@"""(\w+)"":\s*\(\(([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*[\d.]+\),\s*([\d.]+),\s*[\d.]+,\s*([\d.]+)");
     static Dictionary<string, Color> _emission;
+    static readonly Dictionary<string, float> _strength = new Dictionary<string, float>();
+    static readonly Dictionary<string, float> _roughness = new Dictionary<string, float>();
 
     static Dictionary<string, Color> EmissionTable()
     {
@@ -52,9 +56,11 @@ public static class AssetSetup
         foreach (var file in Directory.GetFiles(dir, "make_*.py").OrderBy(f => f, StringComparer.Ordinal))
         foreach (Match m in MatsEntry.Matches(File.ReadAllText(file)))
         {
-            var strength = float.Parse(m.Groups[5].Value, System.Globalization.CultureInfo.InvariantCulture);
-            if (strength <= 0f) continue;
             float F(int g) => float.Parse(m.Groups[g].Value, System.Globalization.CultureInfo.InvariantCulture);
+            _roughness[m.Groups[1].Value] = F(5);
+            var strength = F(6);
+            if (strength <= 0f) continue;
+            _strength[m.Groups[1].Value] = strength;
             _emission[m.Groups[1].Value] = new Color(F(2) * strength, F(3) * strength, F(4) * strength, 1f);
         }
         Debug.Log("[AssetSetup] emission from " + dir + ": " + string.Join(", ", _emission.Keys.OrderBy(k => k, StringComparer.Ordinal)));
@@ -114,6 +120,7 @@ public static class AssetSetup
             foreach (var path in models) prefabs.Add(BuildPrefab(path));
 
             RemoveStale(MaterialDir, "*.mat", materials.Keys);
+            RemoveStale(TextureDir, "*.png", materials.Keys.Concat(materials.Keys.Select(k => k + "_e")));
             RemoveStale(PrefabDir, "*.prefab", prefabs);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -168,6 +175,8 @@ public static class AssetSetup
             }
             imp.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), src.name), mat);
         }
+        // Pixel textures need exact UVs: High compression stores them in few bits and shifts whole texels.
+        if (names.Any(HasTexture)) imp.meshCompression = ModelImporterMeshCompression.Low;
         // Pass 2: the FBX now uses our .mat files.
         imp.SaveAndReimport();
         Debug.Log("[AssetSetup] " + path + ": " + string.Join(", ", names));
@@ -184,8 +193,38 @@ public static class AssetSetup
         return "Custom/Creature";   // wood, metal, leather, cork, brew, stones: Custom/Piece is the alternative (stump exists)
     }
 
+    static bool HasTexture(string name) => File.Exists(TextureDir + "/" + name + ".png");
+
+    /// <summary>Pixel texture of a material (tools/blender/textures.py): point filtered, uncompressed, repeating; null when there is none.</summary>
+    static Texture2D PixelTexture(string name)
+    {
+        var path = TextureDir + "/" + name + ".png";
+        if (!File.Exists(path)) return null;
+        var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+        if (imp == null) throw new Exception("No TextureImporter for " + path);
+        imp.textureType = TextureImporterType.Default;
+        imp.sRGBTexture = true;
+        // Foliage cards carry the leaf shape in the alpha channel; keep its coverage in the mip levels or leaves thin out with distance.
+        var cutout = imp.DoesSourceTextureHaveAlpha();
+        imp.alphaSource = cutout ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
+        imp.alphaIsTransparency = false;                 // the cut-away texels already hold leaf colour
+        imp.mipMapsPreserveCoverage = cutout;
+        imp.alphaTestReferenceValue = 0.5f;
+        imp.npotScale = TextureImporterNPOTScale.None;   // sizes follow the texel density, not powers of two
+        imp.mipmapEnabled = true;                        // calms the texels at a distance
+        imp.filterMode = FilterMode.Point;
+        imp.wrapMode = TextureWrapMode.Repeat;
+        imp.textureCompression = TextureImporterCompression.Uncompressed;   // block compression smears single texels
+        imp.isReadable = false;
+        imp.SaveAndReimport();
+        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        if (tex == null) throw new Exception("Texture not loadable: " + path);
+        return tex;
+    }
+
     static Material WriteMaterial(Material src, Texture2D white)
     {
+        var pixel = PixelTexture(src.name);
         var vanilla = ShaderFor(src.name);
         var shader = MockShader(vanilla);
         var color = src.HasProperty("_Color") ? src.GetColor("_Color") : Color.white;
@@ -201,7 +240,12 @@ public static class AssetSetup
             color.a = 1f;
             alphaSource = "opaque";
         }
-        if (IsGlass(src.name) && vanilla != "Custom/Distortion")
+        if (pixel != null)
+        {
+            color = Color.white;
+            alphaSource = "pixel texture " + pixel.width + "x" + pixel.height;
+        }
+        else if (IsGlass(src.name) && vanilla != "Custom/Distortion")
         {
             color = Color.Lerp(color, Color.white, GlassLighten);
             color.a = 1f;
@@ -218,7 +262,25 @@ public static class AssetSetup
         }
         else mat.shader = shader;
         mat.SetColor("_Color", color);
-        mat.SetTexture("_MainTex", white);
+        mat.SetTexture("_MainTex", pixel != null ? pixel : white);
+        if (pixel != null)
+        {
+            // Colour comes from the maps: emission = strength x (<name>_e.png, else the texture itself).
+            if (_strength.TryGetValue(src.name, out var glow))
+            {
+                emission = new Color(glow, glow, glow, 1f);
+                var map = PixelTexture(src.name + "_e");
+                mat.SetTexture("_EmissionMap", map != null ? map : pixel);
+            }
+            else mat.SetTexture("_EmissionMap", null);
+            // Cut-out cards (ingredients) are single quads: visible from both sides.
+            var cutout = (AssetImporter.GetAtPath(TextureDir + "/" + src.name + ".png") as TextureImporter)?.alphaSource == TextureImporterAlphaSource.FromInput;
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", cutout ? 0f : 2f);
+            if (mat.HasProperty("_TwoSidedNormals")) mat.SetFloat("_TwoSidedNormals", cutout ? 1f : 0f);
+            mat.SetFloat("_Cutoff", 0.5f);
+            mat.SetFloat("_Metallic", 0f);               // shine is painted; metal turned flat white or black in game light
+            mat.SetFloat("_Glossiness", _roughness.TryGetValue(src.name, out var rough) ? Mathf.Clamp01(1f - rough) * 0.6f : 0.1f);
+        }
         if (mat.HasProperty("_EmissionColor"))
         {
             mat.SetColor("_EmissionColor", emission);
@@ -237,6 +299,9 @@ public static class AssetSetup
                 if (!mat.HasProperty(prop)) throw new Exception("Stub shader lacks wind property " + prop + " (Assets/Shaders/JVLmock_Custom_Vegetation.shader)");
                 mat.SetFloat(prop, value);
             }
+            mat.SetFloat("_Cull", 0f);
+            mat.SetFloat("_TwoSidedNormals", 1f);   // petals have no cut-out texture but are single faces too
+            mat.SetFloat("_Cutoff", 0.5f);
             wind = " wind " + string.Join(" ", Wind.Select(w => w.name + " " + mat.GetFloat(w.name)));
         }
         EditorUtility.SetDirty(mat);

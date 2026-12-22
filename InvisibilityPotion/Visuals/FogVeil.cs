@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 namespace InvisibilityPotion.Visuals
 {
     /// <summary>How a veiled player's body is drawn. Per tier in the config (TierN.BodyVeilMode); ip_veil overrides it at runtime.</summary>
-    public enum BodyVeilMode { Off, Cutoff, Hide, Tint, Ghost, Distortion, Shadow, Spirit }
+    public enum BodyVeilMode { Off, Cutoff, Hide, Tint, Ghost, Distortion, Shadow, Spirit, Haze }
 
     /// <summary>
     /// Wraps a veiled player in fog: an inner layer on body bones (head, chest, hips, shoulders, hands, legs, feet) or on the body
@@ -93,7 +93,10 @@ namespace InvisibilityPotion.Visuals
             if (_ghostInstance != null) ApplyGhostLook(_ghostInstance);
             if (_shadowInstance != null) ApplyShadowLook(_shadowInstance);
             for (var t = 1; t <= 3; t++)
+            {
                 if (_distortionInstances[t] != null) ApplyDistortionLook(_distortionInstances[t], t);
+                if (_hazeInstances[t] != null) ApplyHazeLook(_hazeInstances[t], t);
+            }
         }
 
         /// <summary>Re-reads all look values from PluginConfig (startup, ip_reload_config, server sync, ip_fog reset).</summary>
@@ -133,7 +136,7 @@ namespace InvisibilityPotion.Visuals
             return false;
         }
 
-        private static readonly BodyVeilMode[] _configuredModes = { BodyVeilMode.Off, BodyVeilMode.Off, BodyVeilMode.Distortion, BodyVeilMode.Distortion };
+        private static readonly BodyVeilMode[] _configuredModes = { BodyVeilMode.Off, BodyVeilMode.Off, BodyVeilMode.Haze, BodyVeilMode.Haze };
 
         /// <summary>The tier's configured body mode, parsed once per LoadFromConfig.</summary>
         public static BodyVeilMode ConfiguredMode(int tier) => tier >= 1 && tier <= 3 ? _configuredModes[tier] : BodyVeilMode.Off;
@@ -165,6 +168,7 @@ namespace InvisibilityPotion.Visuals
             public BodyVeilMode Requested;
             public BodyVeilMode Effective;
             public bool FogWanted;
+            public bool Gap;   // end warning: the real body is shown and the fog hidden for a moment (SetGap)
             public float BuiltAt;   // Time.time of the (re)build; the Debug dump prints the veil's age to expose rebuild loops
             public readonly List<FogEmitter> Fog = new List<FogEmitter>();
             public readonly List<Material> FogMaterials = new List<Material>();   // per-veil instances (inner, outer), destroyed on Remove
@@ -173,6 +177,7 @@ namespace InvisibilityPotion.Visuals
             public readonly Dictionary<Material, float> Cutoffs = new Dictionary<Material, float>();
             public readonly Dictionary<Material, Color> Colors = new Dictionary<Material, Color>();
             public readonly Dictionary<Renderer, Material[]> SharedMaterials = new Dictionary<Renderer, Material[]>();
+            public readonly Dictionary<Renderer, ShadowCastingMode> Shadows = new Dictionary<Renderer, ShadowCastingMode>();   // body renderers whose shadow is off (Haze)
             public readonly HashSet<Renderer> Hidden = new HashSet<Renderer>();   // renderers disabled by Hide, and vanilla particles in the swap modes
             public readonly Dictionary<Material, Material> SpiritByOriginal = new Dictionary<Material, Material>();   // per-veil Spirit copies by original material
             public readonly List<Material> SpiritOwned = new List<Material>();   // every Spirit copy of this veil, destroyed on Remove
@@ -208,7 +213,7 @@ namespace InvisibilityPotion.Visuals
             if (_snapshots.TryGetValue(p, out var existing) && existing.Tier == tier && existing.IsLocal == isLocal && existing.ForceHide == forceHide
                 && existing.Version == Version && existing.Requested == requested && existing.FogIntact())
             {
-                ApplyBody(p, existing);   // idempotent: originals are recorded once, values derived from them
+                if (!existing.Gap) ApplyBody(p, existing);   // idempotent: originals are recorded once, values derived from them
                 UpdateFogColor(existing);
                 return;
             }
@@ -261,6 +266,14 @@ namespace InvisibilityPotion.Visuals
                     if (SpiritShader() != null) return BodyVeilMode.Spirit;
                     Plugin.Log.LogWarning($"veil mode Spirit: shader '{SpiritShaderName}' not found; using Tint");
                     return BodyVeilMode.Tint;
+                case BodyVeilMode.Haze:
+                    if (HazeInstance(tier) != null) return BodyVeilMode.Haze;
+                    if (!_hazeWarned)
+                    {
+                        _hazeWarned = true;
+                        Plugin.Log.LogWarning($"veil mode Haze: material '{HazeMaterialName}' not found ({HazePrefabName}, loaded materials) or without the expected properties; using Distortion");
+                    }
+                    return Resolve(BodyVeilMode.Distortion, isLocal, tier);
                 default:
                     return mode;
             }
@@ -273,6 +286,7 @@ namespace InvisibilityPotion.Visuals
             var cutoff = snap.IsLocal && g.ShowSelfFaintly ? g.FogCutoffSelf : (snap.Tier == 1 ? g.FogCutoffLight : g.FogCutoffDense);
             var swap = snap.Effective == BodyVeilMode.Ghost ? GhostInstance()
                      : snap.Effective == BodyVeilMode.Distortion ? DistortionInstance(snap.Tier)
+                     : snap.Effective == BodyVeilMode.Haze ? HazeInstance(snap.Tier)
                      : snap.Effective == BodyVeilMode.Shadow ? ShadowInstance() : null;
             // Vanilla particles parented to the player (rain splashes, wet/tarred status effects, torch flames) would float in
             // the air around an invisible body: hide them while a body-hiding mode is active, restore on Remove.
@@ -292,6 +306,17 @@ namespace InvisibilityPotion.Visuals
                 {
                     if (r.enabled) { snap.Hidden.Add(r); r.enabled = false; }
                     continue;
+                }
+                if (hideParticles && IsFlatCard(r) && !snap.SharedMaterials.ContainsKey(r))
+                {
+                    if (r.enabled) { snap.Hidden.Add(r); r.enabled = false; }
+                    continue;
+                }
+                // An almost invisible body must not cast a full shadow. Also with the Distortion fallback, hence Requested.
+                if (snap.Requested == BodyVeilMode.Haze && IsBodyRenderer(r))
+                {
+                    if (!snap.Shadows.ContainsKey(r)) snap.Shadows[r] = r.shadowCastingMode;
+                    r.shadowCastingMode = ShadowCastingMode.Off;
                 }
                 switch (snap.Effective)
                 {
@@ -323,6 +348,7 @@ namespace InvisibilityPotion.Visuals
                         break;
                     case BodyVeilMode.Ghost:
                     case BodyVeilMode.Distortion:
+                    case BodyVeilMode.Haze:
                     case BodyVeilMode.Shadow:
                         if (swap == null || !IsBodyRenderer(r) || snap.SharedMaterials.ContainsKey(r)) break;
                         var originals = r.sharedMaterials;
@@ -345,10 +371,23 @@ namespace InvisibilityPotion.Visuals
         }
 
         private static bool IsSwapMode(BodyVeilMode m) =>
-            m == BodyVeilMode.Ghost || m == BodyVeilMode.Distortion || m == BodyVeilMode.Shadow || m == BodyVeilMode.Spirit;
+            m == BodyVeilMode.Ghost || m == BodyVeilMode.Distortion || m == BodyVeilMode.Shadow || m == BodyVeilMode.Spirit || m == BodyVeilMode.Haze;
 
         /// <summary>Material swaps and tints only touch meshes; particle and line renderers (equipment effects) keep their shaders.</summary>
         private static bool IsBodyRenderer(Renderer r) => r is SkinnedMeshRenderer || r is MeshRenderer;
+
+        /// <summary>
+        /// A single flat quad. Its picture is a cut-out texture, which the swap materials do not have: it would show as a solid
+        /// square next to an otherwise see-through player (0.5.0: such a square, in the colour of the swapped body, is visible in
+        /// docs/screenshots/tier3-shadow-veil.jpg). Body-hiding modes hide it instead. Vertex counts are readable on any mesh.
+        /// </summary>
+        private static bool IsFlatCard(Renderer r)
+        {
+            if (!(r is MeshRenderer)) return false;
+            var mf = r.GetComponent<MeshFilter>();
+            var mesh = mf != null ? mf.sharedMesh : null;
+            return mesh != null && mesh.vertexCount <= 4;
+        }
 
         private static bool IsOurs(GameObject go) => go.name.StartsWith(FogObjectName, StringComparison.Ordinal);
 
@@ -409,6 +448,7 @@ namespace InvisibilityPotion.Visuals
                 if (!_fogWarned) { _fogWarned = true; Plugin.Log.LogWarning("veil fog: no particle material available; fog skipped"); }
                 return;
             }
+            var wide = FogSourceMaterial(s.WideFogMaterial) ?? source;   // wide fog and ground field: soft puffs next to the body's wisps
             var color = FogColor(s);
             snap.AppliedColor = color;
             var innerActive = s.InnerActive;
@@ -416,16 +456,18 @@ namespace InvisibilityPotion.Visuals
 #if DEBUG
             if (SoloOuter) innerActive = groundActive = false;
 #endif
+            var wispsWork = s.Wisps && source.name == WispMaterialName;   // false on the fallback material, which has no wisp texture
+            var bodyAlpha = s.Wisps && !wispsWork ? s.Alpha * FogSettings.SoftForWispAlpha : s.Alpha;
             var innerVertexAlpha = 0f;
-            var inner = innerActive ? MakeFogMaterial(source, snap, color, s.Alpha, s.Emission, out innerVertexAlpha) : null;
+            var inner = innerActive ? MakeFogMaterial(source, snap, color, bodyAlpha, s.Emission, out innerVertexAlpha) : null;
             // The outer layer is independent of the inner one (rate, alpha): it can be tuned and tested alone.
             Material outer = null;
             var outerVertexAlpha = 0f;
-            if (s.OuterActive) outer = MakeFogMaterial(source, snap, color, s.OuterAlpha, s.Emission, out outerVertexAlpha);
+            if (s.OuterActive && !s.OuterIsBanks) outer = MakeFogMaterial(wide, snap, color, s.OuterAlpha, s.Emission, out outerVertexAlpha);
             var groundVertexAlpha = 0f;
-            var ground = groundActive ? MakeFogMaterial(source, snap, color, s.GroundAlpha, s.Emission, out groundVertexAlpha) : null;
+            var ground = groundActive ? MakeFogMaterial(wide, snap, color, s.GroundAlpha, s.Emission, out groundVertexAlpha) : null;
             var groundUpperVertexAlpha = 0f;
-            var groundUpper = groundActive ? MakeFogMaterial(source, snap, color, s.GroundUpperAlpha, s.Emission, out groundUpperVertexAlpha) : null;
+            var groundUpper = groundActive ? MakeFogMaterial(wide, snap, color, s.GroundUpperAlpha, s.Emission, out groundUpperVertexAlpha) : null;
 
             var animator = p.m_animator;
             if (animator == null && !_noAnimatorWarned)
@@ -440,6 +482,8 @@ namespace InvisibilityPotion.Visuals
                 Rate = s.Rate, Size = s.Size, Lifetime = s.Lifetime, SpreadX = s.SpreadX, SpreadY = s.SpreadY, SpreadZ = s.SpreadZ,
                 Trail = s.InnerTrailMode, VertexAlpha = innerVertexAlpha, Material = inner,
                 MaxParticles = s.InnerMaxParticles,   // round M ruling 2c: <= InnerParticleCap per anchor
+                Wisps = wispsWork,
+                Grow = s.Wisps ? FogSettings.WispGrow : 1f,
             };
             // inner == null: inner layer off (alpha or rate 0, or solo outer).
             if (inner != null && !(s.EmitterMode == FogEmitterMode.Mesh && SpawnMeshFog(p, snap, s, color, innerLayer)))
@@ -452,6 +496,8 @@ namespace InvisibilityPotion.Visuals
                     if (animator == null) break;
                     var bone = BoneFor(animator, a.Name);
                     if (bone == null) continue;
+                    innerLayer.Rate = s.Rate * s.InnerRateFactor(a.Name);   // read at once by SpawnEmitter, so one layer object is enough
+                    innerLayer.MaxParticles = s.InnerMaxParticlesFor(innerLayer.Rate);
                     snap.Fog.Add(SpawnEmitter(p.transform, bone, a.Name, FogLayerKind.Inner, a.Radius, new Vector3(a.X, a.Y, a.Z), color, innerLayer, s, snap.MaterialHasColor));
                 }
                 // No animator at all: one emitter at chest height so the fog does not silently disappear.
@@ -492,6 +538,7 @@ namespace InvisibilityPotion.Visuals
             // Round T: a much wider, vanilla-like soft patch: Gaussian ground density and alpha (sigma_r 0.45 R, 15 % alpha at R),
             // puffs 0.8x near the player to 1.2x at R, an overlap cap (FogOverlapCap, shared by both systems) so the centre stays
             // below OuterMaxColumnOpacity, slow horizontal drift, growth 1 -> 1.35, alpha in 15 % / out 35 %, slow random spin.
+            if (s.OuterActive && s.OuterIsBanks) SpawnBanks(p, snap, s, color, wispsWork ? source : null, wide, animator);
             if (outer == null || animator == null) return;
             var overlapCap = s.OuterOverlapCap;
             var volume = s.OuterShape == FogOuterShape.Volume;
@@ -536,6 +583,44 @@ namespace InvisibilityPotion.Visuals
             }
         }
 
+        /// <summary>
+        /// OuterShape Banks (0.5.0): two world-space systems, wisps and soft haze, that put their puffs into the same
+        /// <see cref="FogBankField"/>. Without the wisp texture both are soft. The first outer anchor (Hips) gives the player's place.
+        /// </summary>
+        private static void SpawnBanks(Player p, Snapshot snap, FogSettings s, Color color, Material wisp, Material soft, Animator animator)
+        {
+            var bone = animator != null ? BoneFor(animator, s.OuterAnchors[0]) : null;
+            if (bone == null) bone = p.transform;
+            var field = new FogBankField(UnityEngine.Random.Range(0, int.MaxValue), s.OuterRadius, s.OuterLifetime, s.OuterRate, s.OuterEffectiveRateDistance, BankGround);
+            foreach (var haze in new[] { false, true })
+            {
+                var asWisp = !haze && wisp != null;
+                var alpha = s.BankAlpha(haze || wisp == null, snap.IsLocal);
+                var mat = MakeFogMaterial(asWisp ? wisp : soft, snap, color, alpha, s.Emission, out var vertexAlpha);
+                var layer = new FogLayer
+                {
+                    Rate = s.BankRate(haze), Size = s.OuterSize, Lifetime = s.OuterLifetime, SpreadX = 1f, SpreadY = 1f, SpreadZ = 1f,
+                    Trail = FogTrailMode.Trail, VertexAlpha = vertexAlpha, Material = mat, Volume = true, PositionOnly = true, Wisps = asWisp,
+                    SizeMinFactor = FogSettings.BankSizeMinFactor, SizeMaxFactor = FogSettings.BankSizeMaxFactor,
+                    Speed = FogSettings.OuterVolumeSpeed, Grow = FogSettings.OuterVolumeGrow, MaxParticles = s.BankMaxParticles(haze),
+                    HeightSigma = s.OuterHeightSigma, GroundOffsetY = s.OuterOffsetY,
+                    Banks = field, BanksHaze = haze, BankBurst = s.BankBurst(haze),
+                };
+                snap.Fog.Add(SpawnEmitter(p.transform, bone, haze ? "banks haze" : "banks", FogLayerKind.Outer, s.OuterRadius, Vector3.zero, color, layer, s, snap.MaterialHasColor));
+            }
+        }
+
+        /// <summary>Terrain more than this above or below the player's feet is ignored (dungeon, tower, cliff): the bank stands at their height.</summary>
+        private const float BankGroundTolerance = 6f;
+
+        private static float BankGround(float x, float z, float feet)
+        {
+            var zones = ZoneSystem.instance;
+            if (zones == null || !zones.GetGroundHeight(new Vector3(x, feet, z), out var ground)) return feet;
+            ground = Mathf.Max(ground, zones.m_waterLevel);   // on the water, not on the sea bed
+            return Mathf.Abs(ground - feet) <= BankGroundTolerance ? ground : feet;
+        }
+
         private static Transform BoneFor(Animator animator, string anchor)
         {
             var bone = FindBone(animator, anchor);
@@ -569,6 +654,12 @@ namespace InvisibilityPotion.Visuals
             public float GroundOffsetY;
             // Round T ruling 4 (volume): the overlap cap of the puff alpha near the player.
             public FogOverlapCap Cap;
+            // 0.5.0 fog banks: the field shared by both systems, whether this one is the soft haze, and its puffs per bank at the start.
+            public FogBankField Banks;
+            public bool BanksHaze;
+            public int BankBurst;
+            // 0.5.0: the material carries the wisp atlas (FogWisp): one random tile per particle, slow spin.
+            public bool Wisps;
             public Material Material;
         }
 
@@ -697,7 +788,7 @@ namespace InvisibilityPotion.Visuals
                     Radius = Mathf.Max(0f, radius), Sigma = layer.HeightSigma, OffsetY = layer.GroundOffsetY,
                     Size = layer.Size, SizeMinFactor = layer.SizeMinFactor, SizeMaxFactor = layer.SizeMaxFactor,
                     Speed = float.IsNaN(layer.Speed) ? s.Speed : layer.Speed, World = layer.Trail == FogTrailMode.Trail,
-                    Cap = layer.Cap,
+                    Cap = layer.Cap, Banks = layer.Banks, BanksHaze = layer.BanksHaze,
                 };
             }
             else
@@ -711,7 +802,8 @@ namespace InvisibilityPotion.Visuals
             go.SetActive(true);
             ps.Play();
             follower.Ps = ps;
-            var burst = layer.Volume && layer.Burst > 0 && follower.Volume != null
+            var burst = layer.Banks != null ? EmitBanks(ps, layer.BankBurst, follower.Volume, go.transform, root)
+                : layer.Volume && layer.Burst > 0 && follower.Volume != null
                 ? EmitBurst(ps, layer.Burst, layer.EvenBurst && layer.Trail == FogTrailMode.Follow, follower.Volume, go.transform, root)
                 : 0;
             return new FogEmitter { Go = go, Ps = ps, Anchor = anchor, Layer = kind, VertexAlpha = layer.VertexAlpha, Burst = burst };
@@ -742,6 +834,28 @@ namespace InvisibilityPotion.Visuals
                 BurstBuf[i].remainingLifetime = FogSettings.OuterBurstRemainingLifetime(BurstBuf[i].startLifetime, UnityEngine.Random.value);
             ps.SetParticles(BurstBuf, n);
             return n - before;
+        }
+
+        /// <summary>
+        /// The whole bank field at once: <paramref name="perBank"/> puffs for each bank, aged like their bank (the field starts with
+        /// banks of every age), so it does not fade in or out as one. The wisp system starts the shared field.
+        /// </summary>
+        private static int EmitBanks(ParticleSystem ps, int perBank, FogVolumeEmission volume, Transform emitter, Transform root)
+        {
+            var field = volume.Banks;
+            if (!volume.BanksHaze || field.Banks.Count == 0) field.Start(emitter.position.x, root.position.y, emitter.position.z);
+            var before = ps.particleCount;
+            for (var bank = 0; bank < field.Banks.Count; bank++)
+            {
+                var first = ps.particleCount;
+                for (var i = 0; i < perBank; i++) volume.EmitBank(ps, bank);
+                var n = ps.GetParticles(BurstBuf);
+                var age = (field.Banks.Count - 1 - bank) / (float)FogBankField.Count;
+                for (var i = Mathf.Min(first, n); i < n; i++)
+                    BurstBuf[i].remainingLifetime = BurstBuf[i].startLifetime * Mathf.Clamp(1f - age - UnityEngine.Random.value / FogBankField.Count, 0.01f, 1f);
+                ps.SetParticles(BurstBuf, n);
+            }
+            return ps.particleCount - before;
         }
 
         /// <summary>
@@ -937,6 +1051,8 @@ namespace InvisibilityPotion.Visuals
             // Round S: the volume emits explicitly (FogVolumeEmission takes Rate and RateDistance), so Unity's own rates are 0 there.
             emission.rateOverTime = layer.Volume ? 0f : Mathf.Max(0f, rate);
             emission.rateOverDistance = layer.Volume ? 0f : Mathf.Max(0f, layer.RateDistance);
+            // Less than one particle per second (tier III wisps, one emitter per bone): without this all bones would emit in step.
+            if (!layer.Volume && rate > 0f && rate < 1f) main.startDelay = UnityEngine.Random.Range(0f, 1f / rate);
 
             if (layer.Grow > 1.0001f)
             {
@@ -944,6 +1060,25 @@ namespace InvisibilityPotion.Visuals
                 var sol = ps.sizeOverLifetime;
                 sol.enabled = true;
                 sol.size = new ParticleSystem.MinMaxCurve(layer.Grow, new AnimationCurve(new Keyframe(0f, 1f / layer.Grow), new Keyframe(1f, 1f)));
+            }
+
+            if (layer.Wisps)
+            {
+                // One of the Grid x Grid torn shapes per particle: TwoConstants picks one random value per particle for its whole life
+                // (frameOverTime is normalised, 0..1 over all tiles; just below 1 so the last tile does not wrap to the first).
+                var sheet = ps.textureSheetAnimation;
+                sheet.enabled = true;
+                sheet.mode = ParticleSystemAnimationMode.Grid;
+                sheet.numTilesX = sheet.numTilesY = FogWisp.Grid;
+                sheet.animation = ParticleSystemAnimationType.WholeSheet;
+                sheet.frameOverTime = new ParticleSystem.MinMaxCurve(0f, 0.9999f);
+                sheet.startFrame = new ParticleSystem.MinMaxCurve(0f);
+                sheet.cycleCount = 1;
+                var turn = ps.rotationOverLifetime;
+                turn.enabled = true;
+                turn.separateAxes = false;
+                var wispSpin = FogSettings.WispSpinDegPerSecond * Mathf.Deg2Rad;
+                turn.z = new ParticleSystem.MinMaxCurve(-wispSpin, wispSpin);
             }
 
             if (layer.Volume)
@@ -1250,7 +1385,7 @@ namespace InvisibilityPotion.Visuals
                 var psr = go.GetComponent<ParticleSystemRenderer>();
                 var mat = psr != null ? psr.sharedMaterial : null;
                 var matName = mat != null ? mat.name : "";
-                var byMaterial = matName.StartsWith("ip_fog_mat", StringComparison.Ordinal) || matName.StartsWith("ip_distortion_", StringComparison.Ordinal);
+                var byMaterial = matName.StartsWith("ip_fog_mat", StringComparison.Ordinal) || matName.StartsWith("ip_distortion_", StringComparison.Ordinal) || matName.StartsWith("ip_haze_", StringComparison.Ordinal);
                 if (!IsOurs(go) && !byMaterial) continue;
                 ours++;
                 var isTracked = tracked.Contains(go);
@@ -1291,6 +1426,7 @@ namespace InvisibilityPotion.Visuals
         {
             name = FogSettings.NormalizeFogMaterial(name) ?? FogSettings.DefaultFogMaterial;
             if (name == "soft") return SoftFogMaterial();
+            if (name == FogSettings.WispFogMaterial) return WispFogMaterial();
             if (!FogMaterialSources.TryGetValue(name, out var source)) return SwampMistMaterial();
             if (_fogMaterials.TryGetValue(name, out var cached) && cached != null) return cached;
             if (ZNetScene.instance == null || _fogMaterialMissing.Contains(name)) return SwampMistMaterial();
@@ -1407,6 +1543,31 @@ namespace InvisibilityPotion.Visuals
                                $"{(m.HasProperty(MainTexId) ? $"ip_fog_sprite ({FogSprite.Size}x{FogSprite.Size} white, gaussian alpha, centre {FloatList.Format(FogSprite.CentreAlpha)}, noise +-{FloatList.Format(FogSprite.NoiseAmount * 100f)} %)" : "not declared, unchanged")}, _NormalTex {(oldNormal != null ? oldNormal.name : "-")} -> " +
                                $"{(m.HasProperty(NormalTexId) ? "ip_fog_flat_normal" : "not declared, unchanged")}");
             LogProperties("fog soft", m);
+            return m;
+        }
+
+        private const string WispMaterialName = "ip_fog_wisp";
+        private static Material _wispFogMaterial;
+
+        /// <summary>FogMaterial "wisp" (0.5.0): the soft material with the torn <see cref="FogWisp"/> atlas as _MainTex. Shared, never mutated.</summary>
+        private static Material WispFogMaterial()
+        {
+            if (_wispFogMaterial != null) return _wispFogMaterial;
+            var soft = SoftFogMaterial();
+            if (soft == null || !soft.HasProperty(MainTexId)) return soft;   // too early, or no texture slot: soft puffs
+            if (soft.name == "ip_fog_fallback") return soft;
+            const int size = FogWisp.Size;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = WispMaterialName };
+            var px = new Color[size * size];
+            for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+                px[y * size + x] = new Color(1f, 1f, 1f, FogWisp.Alpha(x, y));
+            tex.SetPixels(px);
+            tex.Apply();
+            var m = new Material(soft) { name = WispMaterialName };
+            m.SetTexture(MainTexId, tex);
+            _wispFogMaterial = m;
+            Plugin.Log.LogInfo($"veil fog: wisp material from '{soft.name}' (shader '{m.shader?.name}'): _MainTex {size}x{size}, {FogWisp.Grid * FogWisp.Grid} torn shapes");
             return m;
         }
 
@@ -1696,6 +1857,69 @@ namespace InvisibilityPotion.Visuals
             if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, 0f);
         }
 
+        // ---------- Haze (0.5.0: unlit heat haze, body of tier II and III) ----------
+
+        private const string HazePrefabName = "vfx_Ashlands_HeatDistortion";
+        private const string HazeMaterialName = "heathaze_distortion";
+        /// <summary>_DistortionStrength per DistortionStrength of the tier (0.1 there is the strong end of the slider; vanilla uses 30 on faint particles).</summary>
+        private const float HazeStrengthFactor = 15f;
+        /// <summary>Unity's particle shaders read _DistortionStrengthScaled = 0.1 x _DistortionStrength (set by their inspector, not by the shader).</summary>
+        private const float HazeStrengthScale = 0.1f;
+        /// <summary>The ripple wanders over the body, texture lengths per second.</summary>
+        private const float HazeScroll = 0.04f;
+        private static readonly int DistortionStrengthId = Shader.PropertyToID("_DistortionStrength");
+        private static readonly int DistortionStrengthScaledId = Shader.PropertyToID("_DistortionStrengthScaled");
+        private static readonly int DistortionBlendId = Shader.PropertyToID("_DistortionBlend");
+        private static readonly Material[] _hazeInstances = new Material[4];
+        private static Material _hazeSource;
+        private static bool _hazeSearched;
+        private static bool _hazeWarned;
+
+        /// <summary>
+        /// Per-tier copy of the vanilla heat haze material (Particles/Standard Unlit2). Custom/Distortion is lit: in the sun its body
+        /// showed as a tan figure even at 2 % tint (docs/screenshots/tier3-shadow-veil.jpg: +100 red at the head). This shader is
+        /// unlit, and at _DistortionBlend 1 it returns only the bent background, no colour of its own (Unity's built-in particle
+        /// shader; that Unlit2 behaves the same is not verified in game). Null when the material is missing.
+        /// </summary>
+        private static Material HazeInstance(int tier)
+        {
+            if (tier < 1 || tier > 3) return null;
+            if (_hazeInstances[tier] != null) return _hazeInstances[tier];
+            if (_hazeSource == null)
+            {
+                if (_hazeSearched || ZNetScene.instance == null) return null;
+                _hazeSearched = true;
+                var found = FindMaterialOnPrefabs(new[] { HazePrefabName }, m => MaterialNameIs(m, HazeMaterialName), false, out var from)
+                            ?? FindLoadedMaterial(m => MaterialNameIs(m, HazeMaterialName));
+                if (found == null) return null;
+                LogProperties("haze", found);
+                if (!found.HasProperty(DistortionStrengthScaledId) || !found.HasProperty(DistortionBlendId) || !found.HasProperty(ColorId)) return null;
+                _hazeSource = found;
+                Plugin.Log.LogInfo($"veil haze: borrowed material '{found.name}' (shader '{found.shader?.name}') from {from ?? "loaded materials"}");
+            }
+            var instance = new Material(_hazeSource) { name = $"ip_haze_t{tier}" };
+            if (instance.HasProperty(MainTexId)) instance.SetTexture(MainTexId, Texture2D.whiteTexture);   // the vanilla sprite would cut holes into the body
+            ApplyHazeLook(instance, tier);
+            _hazeInstances[tier] = instance;
+            return instance;
+        }
+
+        private static void ApplyHazeLook(Material m, int tier)
+        {
+            var strength = Fog[tier].DistortionStrength * HazeStrengthFactor;
+            m.SetColor(ColorId, Color.white);   // alpha 1: the bent background replaces the real one completely, nothing is drawn twice
+            if (m.HasProperty(DistortionStrengthId)) m.SetFloat(DistortionStrengthId, strength);
+            m.SetFloat(DistortionStrengthScaledId, strength * HazeStrengthScale);
+            m.SetFloat(DistortionBlendId, 1f);
+        }
+
+        /// <summary>Every frame: lets the ripple wander (the bump map uses the main texture's offset).</summary>
+        public static void AnimateHaze(float time)
+        {
+            foreach (var m in _hazeInstances)
+                if (m != null && m.HasProperty(MainTexId)) m.SetTextureOffset(MainTexId, new Vector2(Mathf.Repeat(time * HazeScroll, 1f), Mathf.Repeat(time * HazeScroll * 0.7f, 1f)));
+        }
+
         // ---------- cleanup ----------
 
         /// <summary>Drops snapshots of destroyed players (Unity-null keys); nothing to restore, only fog objects and the fog material may remain.</summary>
@@ -1720,32 +1944,7 @@ namespace InvisibilityPotion.Visuals
             List<string> vanillaParticles = null;   // vanilla particle renderers hidden by a swap mode and shown again (summary line)
             try
             {
-                foreach (var kv in snap.Cutoffs) if (kv.Key != null) kv.Key.SetFloat(CutoffId, kv.Value);
-                foreach (var kv in snap.Colors) if (kv.Key != null) kv.Key.SetColor(ColorId, kv.Value);
-                var body = p.m_visEquipment != null ? p.m_visEquipment.m_bodyModel : null;
-                foreach (var kv in snap.SharedMaterials)
-                {
-                    if (kv.Key == null) continue;   // destroyed (old armour piece): nothing to restore
-                    try
-                    {
-                        if (kv.Key == body && snap.Effective == BodyVeilMode.Spirit) CarryBodyChanges(kv.Key, kv.Value, snap);
-                        // Vanilla replaced the materials since the swap (they no longer hold one of ours): keep vanilla's, restoring
-                        // the snapshot would bring back stale ones.
-                        if (!HoldsOurMaterial(kv.Key)) continue;
-                        kv.Key.sharedMaterials = kv.Value;
-                    }
-                    catch (Exception e)
-                    {
-                        // One failing renderer must not leave the others in the swapped state.
-                        Plugin.Log.LogError($"veil remove: restoring renderer '{kv.Key.name}' failed: {e}");
-                    }
-                }
-                foreach (var r in snap.Hidden)
-                {
-                    if (r == null) continue;
-                    r.enabled = true;
-                    if (r is ParticleSystemRenderer) (vanillaParticles ?? (vanillaParticles = new List<string>())).Add(r.name);
-                }
+                vanillaParticles = RestoreBody(p, snap);
             }
             catch (Exception e)
             {
@@ -1761,7 +1960,66 @@ namespace InvisibilityPotion.Visuals
             }
         }
 
-        /// <summary>True when one of the renderer's materials is a veil material (ip_ghost, ip_shadow, ip_distortion_tN, ip_spirit) or a clone of one.</summary>
+        /// <summary>
+        /// Gives every body renderer its original look back and forgets it, so ApplyBody can start afresh. Returns the names of the
+        /// vanilla particle renderers shown again, or null.
+        /// </summary>
+        private static List<string> RestoreBody(Player p, Snapshot snap)
+        {
+            List<string> vanillaParticles = null;
+            foreach (var kv in snap.Cutoffs) if (kv.Key != null) kv.Key.SetFloat(CutoffId, kv.Value);
+            foreach (var kv in snap.Colors) if (kv.Key != null) kv.Key.SetColor(ColorId, kv.Value);
+            foreach (var kv in snap.Shadows) if (kv.Key != null) kv.Key.shadowCastingMode = kv.Value;
+            var body = p.m_visEquipment != null ? p.m_visEquipment.m_bodyModel : null;
+            foreach (var kv in snap.SharedMaterials)
+            {
+                if (kv.Key == null) continue;   // destroyed (old armour piece): nothing to restore
+                try
+                {
+                    if (kv.Key == body && snap.Effective == BodyVeilMode.Spirit) CarryBodyChanges(kv.Key, kv.Value, snap);
+                    // Vanilla replaced the materials since the swap (they no longer hold one of ours): keep vanilla's, restoring
+                    // the snapshot would bring back stale ones.
+                    if (!HoldsOurMaterial(kv.Key)) continue;
+                    kv.Key.sharedMaterials = kv.Value;
+                }
+                catch (Exception e)
+                {
+                    // One failing renderer must not leave the others in the swapped state.
+                    Plugin.Log.LogError($"veil remove: restoring renderer '{kv.Key.name}' failed: {e}");
+                }
+            }
+            foreach (var r in snap.Hidden)
+            {
+                if (r == null) continue;
+                r.enabled = true;
+                if (r is ParticleSystemRenderer) (vanillaParticles ?? (vanillaParticles = new List<string>())).Add(r.name);
+            }
+            snap.Cutoffs.Clear();
+            snap.Colors.Clear();
+            snap.Shadows.Clear();
+            snap.SharedMaterials.Clear();
+            snap.Hidden.Clear();
+            return vanillaParticles;
+        }
+
+        /// <summary>
+        /// End warning (0.5.0, <see cref="VeilWarning"/>): in a gap the real body is shown and the veil's fog is hidden, on this screen
+        /// only. The hidden state (ZDO) does not change, so enemies and other players notice nothing. Called every frame.
+        /// </summary>
+        public void SetGap(Player p, bool gap)
+        {
+            if (p == null || !_snapshots.TryGetValue(p, out var snap) || snap.Gap == gap) return;
+            snap.Gap = gap;
+            foreach (var e in snap.Fog)
+            {
+                var psr = e.Go != null ? e.Go.GetComponent<ParticleSystemRenderer>() : null;
+                if (psr != null) psr.enabled = !gap;   // the particles live on
+            }
+            if (gap) RestoreBody(p, snap);
+            else ApplyBody(p, snap);
+        }
+
+        /// <summary>True when one of the renderer's materials is a veil material (ip_ghost, ip_shadow, ip_distortion_tN, ip_haze_tN, ip_spirit) or a clone of one.</summary>
         private static bool HoldsOurMaterial(Renderer r)
         {
             foreach (var m in r.sharedMaterials)
@@ -1789,7 +2047,7 @@ namespace InvisibilityPotion.Visuals
         /// <summary>Re-applies the body mode after <see cref="SuspendBody"/>: the body (and new armour renderers) are snapshotted and swapped again.</summary>
         public void ResumeBody(Player p)
         {
-            if (p == null || !_snapshots.TryGetValue(p, out var snap)) return;
+            if (p == null || !_snapshots.TryGetValue(p, out var snap) || snap.Gap) return;
             ApplyBody(p, snap);
         }
 
@@ -1938,6 +2196,9 @@ namespace InvisibilityPotion.Visuals
         public bool World;
         /// <summary>Round T ruling 4: overlap cap of the puff alpha (default = none).</summary>
         public FogOverlapCap Cap;
+        /// <summary>0.5.0: fog banks instead of the distribution around the player; shared by the wisp and the haze system.</summary>
+        public FogBankField Banks;
+        public bool BanksHaze;
         public int Emitted;   // puffs emitted so far (burst included), for the fog dump
 
         private float _budget;
@@ -1958,12 +2219,40 @@ namespace InvisibilityPotion.Visuals
             }
             _lastPos = pos;
             _hasLast = true;
+            if (Banks != null)
+            {
+                if (!BanksHaze) Banks.Advance(dt, pos.x, root.position.y, pos.z);   // once per frame
+                _budget += Rate * Banks.RateFactor * Mathf.Max(0f, dt);
+                var due = Mathf.Min((int)_budget, MaxPerFrame);
+                if (due <= 0) return;
+                _budget = Mathf.Min(_budget - due, MaxPerFrame);
+                for (var i = 0; i < due && Banks.Banks.Count > 0; i++) EmitBank(ps, Banks.Banks.Count - 1);
+                return;
+            }
             _budget += Rate * Mathf.Max(0f, dt) + (World ? RateDistance * moved : 0f);
             var n = Mathf.Min((int)_budget, MaxPerFrame);
             if (n <= 0) return;
             _budget = Mathf.Min(_budget - n, MaxPerFrame);
             for (var i = 0; i < n; i++)
                 Emit(ps, emitter, root, FogVolumeShape.Sample(UnityEngine.Random.value, UnityEngine.Random.value, UnityEngine.Random.value, Radius, Sigma, Cap));
+        }
+
+        /// <summary>One puff of the given bank, in world space.</summary>
+        public void EmitBank(ParticleSystem ps, int bank)
+        {
+            var p = Banks.Puff(bank, BanksHaze, Sigma);
+            var color = ps.main.startColor.color;
+            color.a *= p.AlphaFactor;
+            FogSettings.OuterVolumeDrift(UnityEngine.Random.value, Speed, out var vx, out var vz);
+            ps.Emit(new ParticleSystem.EmitParams
+            {
+                position = new Vector3(p.X, p.Y + OffsetY, p.Z),
+                velocity = new Vector3(vx, 0f, vz),
+                startSize = Size * UnityEngine.Random.Range(SizeMinFactor, SizeMaxFactor),
+                startLifetime = Banks.LifeNow * UnityEngine.Random.Range(0.9f, 1.1f),
+                startColor = color,
+            }, 1);
+            Emitted++;
         }
 
         public void Emit(ParticleSystem ps, Transform emitter, Transform root, FogVolumePoint p)
@@ -1989,6 +2278,9 @@ namespace InvisibilityPotion.Visuals
         public string Describe()
         {
             string F(float v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            if (Banks != null)
+                return $"fog banks ({(BanksHaze ? "haze" : "wisps")}): rate {F(Rate)}/s x{F(Banks.RateFactor)}, {Banks.Banks.Count} banks in a disc of {F(Radius)} m beside the player, " +
+                       $"puff life {F(Banks.LifeNow)} s, height sigma {F(Sigma)} m, size {F(Size)} m";
             var cap = Cap.Active
                 ? $"overlap cap: ~{F(Cap.CentreOverlap)} puffs over the player, puff opacity {F(Cap.PuffOpacity)}, centre alpha x{F(FogVolumeShape.CappedAlphaFactor(0f, Radius, Cap))}, " +
                   $"column opacity <= {F(Cap.MaxOpacity)}"

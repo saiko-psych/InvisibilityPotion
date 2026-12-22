@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- New look, closer to Valheim's own art: the meads, mead bases, veil goggles, plants and ingredients are remodelled with rounded, hand-made shapes and coarse pixel textures instead of flat colours.
+  - Meads: a green flask in a twine sling, a glazed stoneware jug with a leather strap, a dark violet flask in a cage of tarnished silver with runes cut into the belt.
+  - Mead bases: twine, leather and silver bindings, the stirred brew is painted.
+  - Goggles: the lenses are visible now (amber, ice, obsidian); worn silver instead of white; the Allfather's Eye glimmers like embers instead of glowing like neon.
+- Plants and ingredients have real foliage with pixelated edges, like Valheim's bushes: Huldra's Hair now hangs from the bark in long pale beards, Hel's Ember Fern is a charred fern instead of a black silhouette.
+- Meads and mead bases are as big as the vanilla ones: the mod measures the vanilla mead at startup and scales its own to match (tier I a little smaller, tier III a little bigger).
+- Faint Veil: the fog around your body is torn grey wisps, thicker around the legs, instead of a bright white glow.
+- Deep Veil: a large field of separate fog banks instead of one cloud with you in its middle. The banks stay where they are, new ones appear around you and ahead of you, and you stand on the flank of one of them, so the fog no longer tells where you are. The fog on your body and at your feet is gone for the same reason. In your own view your banks are fainter (`OuterSelfAlpha`), so you still see enemies. Running through open ground covers you less than standing or sneaking.
+- Shadow Veil: almost invisible. The body only bends the light behind it (new body mode `Haze`) instead of showing as a see-through figure in the sun, casts no shadow, with now and then a thin dark wisp.
+- **Your own changes in `[Fog.Tier1]`, `[Fog.Tier2]` and `[Fog.Tier3]` are reset once**, and `BodyVeilMode = Distortion` of tier II and III becomes `Haze`; the old values are written to `BepInEx/LogOutput.log`. The former look: Faint Veil `FogMaterial = soft`, `Rate = 7`, `Size = 1.1`, `Alpha = 0.12`, `SpreadX/Y/Z = 1/0.6/1`, `Color = 0.55,0.57,0.6`; Deep Veil `OuterShape = Volume` and `BodyVeilMode = Distortion`; Shadow Veil `Enabled = false` and `BodyVeilMode = Distortion`.
+- Your veil flickers in its last 10 seconds, so you know when it ends. Only you see it: other players and enemies notice nothing. Off with `[Veil] EndWarning = false`.
+- German translation of all items, effects, plants and messages; it follows the language set in the game.
+- New status icons, painted like the item art. The Veil Cooldown shows a grey flask, like the vanilla mead cooldowns.
+- Server and clients need the same 0.5.x version.
+
 ## 0.4.2
 
 - Smaller download: the DLL shrinks from 2.3 MB to 0.8 MB. The models no longer carry tangents (only normal-mapped materials read them, and none of this mod's materials has a normal map), use Unity's mesh compression and share five duplicate meshes. The separate Windows copy of the asset bundle is gone: meshes and materials are platform-neutral, and Jötunn swaps the placeholder shaders for Valheim's own on every platform. Windows players: if a model from this mod shows up pink, please report the `assets: shader check` line from `BepInEx/LogOutput.log`.

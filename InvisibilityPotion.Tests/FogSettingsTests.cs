@@ -49,6 +49,16 @@ public class FogSettingsTests
         Assert.NotEqual(99f, s.Rate);
     }
 
+    /// <summary>The tier II wide fog before revision 16: the sample for the tests of the Volume shape.</summary>
+    internal static FogSettings OldTier2Volume()
+    {
+        var s = FogSettings.Defaults(2);
+        s.OuterShape = FogOuterShape.Volume;
+        s.Alpha = 0.55f;
+        s.OuterRadius = 9f; s.OuterAlpha = 0.4f; s.OuterSize = 5.5f; s.OuterRate = 10f; s.OuterBurst = 80f; s.OuterFollowShare = 0.4f;
+        return s;
+    }
+
     [Fact]
     public void Defaults_PerTier()
     {
@@ -77,11 +87,12 @@ public class FogSettingsTests
         Assert.Equal(FogTrailMode.Trail, t1.OuterTrailMode);
         Assert.Equal(FogEmitterMode.Bones, t1.EmitterMode);
         Assert.Equal(0f, t1.MeshRate);
-        Assert.Equal(7f, t1.Rate, 5);
-        Assert.Equal(1.1f, t1.Size, 5);
+        Assert.Equal("wisp", t1.FogMaterial);   // 0.5.0: torn wisps, fewer but denser each
+        Assert.Equal(1.9f, t1.Rate, 5);
+        Assert.Equal(0.9f, t1.Size, 5);
         Assert.Equal(2.4f, t1.Lifetime, 5);
-        Assert.Equal(0.12f, t1.Alpha, 5);   // round S (was 0.16)
-        Assert.Equal(0.6f, t1.SpreadY, 5);
+        Assert.Equal(0.5f, t1.Alpha, 5);   // per wisp; the torn texture is mostly empty (soft puffs: 0.12)
+        Assert.Equal(1.5f, t1.SpreadY, 5);
         Assert.Equal(0.03f, t1.Speed, 5);
         Assert.Equal(0.03f, t1.Drift, 5);
         Assert.False(t1.Trail);
@@ -98,7 +109,7 @@ public class FogSettingsTests
         Assert.Equal(0.15f, t1.GroundHeight, 5);
         Assert.Equal(0.05f, t1.GroundDrift, 5);
         Assert.All(t1.Anchors, a => Assert.True(a.Enabled));
-        Assert.Equal("0.55,0.57,0.6", t1.Get("Color"));   // round M: mid grey, darker than the sky (haze, never light)
+        Assert.Equal("0.42,0.44,0.46", t1.Get("Color"));   // round M: mid grey, darker than the sky (haze, never light)
         Assert.False(t1.DynamicColor);
         Assert.Equal(0f, t1.Emission);   // round I: matte fog, no self-illumination
         Assert.Equal(0.04f, t1.DistortionStrength, 5);
@@ -110,41 +121,41 @@ public class FogSettingsTests
         Assert.Equal(FogEmitterMode.Bones, t2.EmitterMode);
         Assert.All(t2.Anchors, a => Assert.True(a.Enabled));
         // Round L: a denser enveloping inner cloud, Emission 0 (matte).
-        Assert.Equal(9f, t2.Rate, 5);
-        Assert.Equal(1.2f, t2.Size, 5);
+        Assert.Equal(2.8f, t2.Rate, 5);
+        Assert.Equal(1f, t2.Size, 5);
         Assert.Equal(2.6f, t2.Lifetime, 5);
         Assert.Equal(0.05f, t2.Speed, 5);
-        Assert.Equal(0.14f, t2.Alpha, 5);   // round S: the body silhouette stays visible (was 0.22)
-        Assert.Equal(1.125f, t2.SpreadX, 5);
-        Assert.Equal(0.6f, t2.SpreadY, 5);
-        Assert.Equal(1.025f, t2.SpreadZ, 5);
+        Assert.Equal(0f, t2.Alpha);   // revision 16: no body cloud, it showed where the player is
+        Assert.False(t2.InnerActive);
+        Assert.Equal(4f, t2.SpreadX, 5);
+        Assert.Equal(1.5f, t2.SpreadY, 5);
+        Assert.Equal(4f, t2.SpreadZ, 5);
         Assert.Equal(-0.066f, t2.Drift, 5);
-        Assert.Equal("0.55,0.57,0.6", t2.Get("Color"));
+        Assert.Equal("0.42,0.44,0.46", t2.Get("Color"));
         Assert.False(t2.DynamicColor);
         Assert.Equal(0f, t2.Emission);
         Assert.True(t2.OuterEnabled);
         // Round M ruling: the fog volume is emitted into the world (world space) and left behind.
         Assert.True(t2.OuterTrail);
         Assert.Equal(FogTrailMode.Trail, t2.OuterTrailMode);
-        Assert.Equal(FogOuterShape.Volume, t2.OuterShape);
+        Assert.Equal(FogOuterShape.Banks, t2.OuterShape);
         Assert.Equal(new[] { "Hips" }, t2.OuterAnchors);
-        // Round P: tier II stronger and wider than tier I.
-        // Round S: lighter and wider at the ground (alpha 0.45, radius 4.5, size 3.6, burst 60).
-        // Round T: much wider and subtle (radius 9, alpha 0.4, sigma 1, size 5.5, lifetime 14, burst 80).
-        Assert.Equal(9f, t2.OuterRadius, 5);
-        Assert.Equal(0.4f, t2.OuterAlpha, 5);
+        // Revision 16: fog banks (FogBankFieldTests).
+        Assert.Equal(9.5f, t2.OuterRadius, 5);
+        Assert.Equal(0.62f, t2.OuterAlpha, 5);   // per wisp
+        Assert.Equal(0.6f, t2.OuterSelfAlpha, 5);
         Assert.Equal(1f, t2.OuterHeightSigma, 5);
-        Assert.Equal(10f, t2.OuterRate, 5);
+        Assert.Equal(12f, t2.OuterRate, 5);
         Assert.Equal(4f, t2.OuterRateDistance, 5);
-        Assert.Equal(5.5f, t2.OuterSize, 5);
+        Assert.Equal(4f, t2.OuterSize, 5);
         Assert.Equal(14f, t2.OuterLifetime, 5);
-        Assert.Equal(80f, t2.OuterBurst, 5);   // round T
-        Assert.Equal(0.4f, t2.OuterFollowShare, 5);
+        Assert.Equal(1f, t2.OuterBurst, 5);   // banks: on / off, the whole field at once
+        Assert.Equal(0f, t2.OuterFollowShare);   // nothing moves with the player
         Assert.Equal(0.35f, t2.OuterSpreadY, 5);
         Assert.Equal(0f, t2.OuterOffsetY, 5);
         Assert.Equal(0f, t2.OuterRotation, 5);
         Assert.False(t2.OuterHorizontal);
-        Assert.True(t2.GroundEnabled);
+        Assert.False(t2.GroundEnabled);   // revision 16: fog at the feet showed where the player is
         Assert.Equal(6f, t2.GroundRate, 5);
         Assert.Equal(3f, t2.GroundRateDistance, 5);
         Assert.Equal(1.2f, t2.GroundSize, 5);
@@ -154,17 +165,18 @@ public class FogSettingsTests
         Assert.Equal(0.9f, t2.GroundRadius, 5);
         Assert.Equal(0.15f, t2.GroundHeight, 5);
         Assert.Equal(0.05f, t2.GroundDrift, 5);
-        Assert.Equal(0.1f, t2.DistortionStrength, 5);
+        Assert.Equal(0.06f, t2.DistortionStrength, 5);
         Assert.Equal(0.08f, t2.DA, 5);
 
         var t3 = FogSettings.Defaults(3);
-        Assert.False(t3.Enabled);
+        Assert.True(t3.Enabled);   // revision 16: a few thin dark wisps
+        Assert.True(t3.InnerActive);
         Assert.False(t3.OuterEnabled);
         Assert.False(t3.GroundEnabled);
         Assert.False(t3.GroundActive);
         Assert.Equal(0f, t3.Emission);
         Assert.False(t3.DynamicColor);
-        Assert.Equal(0.03f, t3.DistortionStrength, 5);
+        Assert.Equal(0.02f, t3.DistortionStrength, 5);
         Assert.Equal(0.02f, t3.DA, 5);
         Assert.Equal(FogSettings.DefaultOuterAnchors, t3.OuterAnchors);
         Assert.Equal(0f, t3.OuterBurst);
@@ -270,7 +282,7 @@ public class FogSettingsTests
     }
 
     [Fact]
-    public void LookDefaults_FullResetRevision_ResetsTier1And2Fully_AndTier1BodyOff()
+    public void LookDefaults_FullResetRevision_ResetsAllTiers_AndMigratesTheBodyModes()
     {
         Assert.Equal(LookDefaults.Revision, LookDefaults.FullResetRevision);
         Assert.True(LookDefaults.ResetsTiers(3));
@@ -279,17 +291,23 @@ public class FogSettingsTests
         Assert.True(LookDefaults.ResetsTiers(6));
         Assert.True(LookDefaults.ResetsTiers(LookDefaults.FullResetRevision - 1));
         Assert.False(LookDefaults.ResetsTiers(LookDefaults.FullResetRevision));
-        Assert.Equal(new[] { 1, 2 }, LookDefaults.ResetTiers);
+        Assert.Equal(new[] { 1, 2, 3 }, LookDefaults.ResetTiers);   // tier III since revision 16
         Assert.Equal("Off", LookDefaults.BodyVeilModes[1]);
-        Assert.Equal("Distortion", LookDefaults.BodyVeilModes[2]);
-        Assert.Equal("Distortion", LookDefaults.BodyVeilModes[3]);
+        Assert.Equal("Haze", LookDefaults.BodyVeilModes[2]);
+        Assert.Equal("Haze", LookDefaults.BodyVeilModes[3]);
         // Below revision 3 the old tier I default Distortion becomes Off.
         Assert.Equal("Off", LookDefaults.MigrateBodyVeilMode(1, "Distortion", 2));
         Assert.Equal("Off", LookDefaults.MigrateBodyVeilMode(1, "Distortion", 0));
         Assert.Equal("Spirit", LookDefaults.MigrateBodyVeilMode(1, "Spirit", 2));
         Assert.Equal("Off", LookDefaults.MigrateBodyVeilMode(1, "Off", 2));
-        Assert.Equal("Distortion", LookDefaults.MigrateBodyVeilMode(2, "Distortion", 2));
-        Assert.Equal("Distortion", LookDefaults.MigrateBodyVeilMode(3, "Distortion", 2));
+        // Below revision 16 the old tier II and III default Distortion becomes Haze; other choices stay, and so does Distortion later on.
+        for (var tier = 2; tier <= 3; tier++)
+        {
+            Assert.Equal("Haze", LookDefaults.MigrateBodyVeilMode(tier, "Distortion", 0));
+            Assert.Equal("Haze", LookDefaults.MigrateBodyVeilMode(tier, "Distortion", 15));
+            Assert.Equal("Distortion", LookDefaults.MigrateBodyVeilMode(tier, "Distortion", 16));
+            Assert.Equal("Shadow", LookDefaults.MigrateBodyVeilMode(tier, "Shadow", 15));
+        }
         // A revision 3 file already had Off as the default: Distortion there is the user's choice and stays.
         Assert.Equal("Distortion", LookDefaults.MigrateBodyVeilMode(1, "Distortion", 3));
     }
@@ -314,7 +332,7 @@ public class FogSettingsTests
         // Every Outer* key the reset covers is a real key of the section.
         var outerKeys = 0;
         foreach (var k in FogSettings.Keys) if (LookDefaults.ResetsOuterKey(2, k.Name, 5)) outerKeys++;
-        Assert.Equal(17, outerKeys);   // round P: OuterBurst; round Q: OuterFollowShare; round S: OuterHeightSigma
+        Assert.Equal(18, outerKeys);   // round P: OuterBurst; round Q: OuterFollowShare; round S: OuterHeightSigma; 0.5.0: OuterSelfAlpha
         // Since revision 7 the full reset covers every older file, so the outer-only reset no longer runs on its own.
         Assert.True(LookDefaults.ResetsTiers(3));
         Assert.True(LookDefaults.ResetsTiers(5));
@@ -383,7 +401,7 @@ public class FogSettingsTests
     [Fact]
     public void OuterLayer_IsIndependentOfTheInnerRate()
     {
-        var s = FogSettings.Defaults(2);
+        var s = OldTier2Volume();
         Assert.True(s.InnerActive);
         Assert.True(s.OuterActive);
         s.Rate = 0f;
@@ -486,7 +504,7 @@ public class FogSettingsTests
     [Fact]
     public void OuterParticleBudget_UsesOuterRateAndLifetime()
     {
-        var s = FogSettings.Defaults(2);   // outer rate 10, outer life 14 (round T)
+        var s = OldTier2Volume();   // outer rate 10, outer life 14 (round T)
         Assert.Equal(140f, s.LiveParticlesOuter, 3);
         s.Rate = 0f;   // independent of the inner rate
         Assert.Equal(140f, s.LiveParticlesOuter, 3);
@@ -570,7 +588,7 @@ public class FogSettingsTests
     public void NewLookKeys_DefaultsAndRoundTrip()
     {
         var s = FogSettings.Defaults(2);
-        Assert.Equal("soft", s.Get("FogMaterial"));
+        Assert.Equal("wisp", s.Get("FogMaterial"));
         Assert.Equal("Bones", s.Get("FogEmitterMode"));
         Assert.Equal("-1", s.Get("DistortionWave"));
         Assert.Equal("0.03", s.Get("MeshOffset"));
@@ -612,7 +630,7 @@ public class FogSettingsTests
         var warnings = new List<string>();
         var parsed = FogSettings.Parse(2, k => k == "FogMaterial" ? "nope" : k == "FogEmitterMode" ? "x" : null, warnings);
         Assert.Equal(2, warnings.Count);
-        Assert.Equal(FogSettings.DefaultFogMaterial, parsed.FogMaterial);
+        Assert.Equal(FogSettings.Defaults(2).FogMaterial, parsed.FogMaterial);
         Assert.Equal(FogEmitterMode.Bones, parsed.EmitterMode);
     }
 
@@ -628,12 +646,12 @@ public class FogSettingsTests
     }
 
     [Fact]
-    public void LookDefaults_Revision14_FullReset()
+    public void LookDefaults_Revision16_FullReset()
     {
-        Assert.Equal(14, LookDefaults.Revision);
+        Assert.Equal(16, LookDefaults.Revision);
         Assert.Equal(LookDefaults.Revision, LookDefaults.FullResetRevision);
-        Assert.True(LookDefaults.ResetsTiers(13));
-        Assert.False(LookDefaults.ResetsTiers(14));
+        Assert.True(LookDefaults.ResetsTiers(15));
+        Assert.False(LookDefaults.ResetsTiers(16));
     }
 
     [Fact]
@@ -642,7 +660,7 @@ public class FogSettingsTests
         var key = Find("OuterBurst");
         Assert.NotNull(key);
         Assert.Equal(FogValueKind.Float, key.Kind);
-        var s = FogSettings.Defaults(2);
+        var s = OldTier2Volume();
         Assert.Equal("80", s.Get("OuterBurst"));   // round T
         Assert.True(s.TrySet("OuterBurst", "-3")); Assert.Equal(0f, s.OuterBurst);
         Assert.True(s.TrySet("OuterBurst", "12")); Assert.Equal(12f, s.OuterBurst, 5);
@@ -655,7 +673,7 @@ public class FogSettingsTests
     [Fact]
     public void OuterBurstCount_RoundedCappedVolumeOnly()
     {
-        var s = FogSettings.Defaults(2);
+        var s = OldTier2Volume();
         Assert.Equal(80, s.OuterBurstCount);   // round T
         Assert.Equal(60, FogSettings.Defaults(1).OuterBurstCount);
         Assert.Equal(0, FogSettings.Defaults(3).OuterBurstCount);
@@ -669,11 +687,11 @@ public class FogSettingsTests
         s.OuterShape = FogOuterShape.Ring;
         Assert.Equal(0, s.OuterBurstCount);
         // An inactive outer layer emits nothing.
-        var off = FogSettings.Defaults(2);
+        var off = OldTier2Volume();
         off.OuterEnabled = false;
         Assert.Equal(0, off.OuterBurstCount);
         // The defaults fit below the volume cap.
-        Assert.True(FogSettings.Defaults(2).OuterBurstCount <= FogSettings.Defaults(2).OuterMaxParticles);
+        Assert.True(OldTier2Volume().OuterBurstCount <= OldTier2Volume().OuterMaxParticles);
     }
 
     [Fact]
@@ -699,7 +717,7 @@ public class FogSettingsTests
         Assert.Equal(FogValueKind.Float, key.Kind);
         Assert.Contains("moves with you", key.Description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("trail", key.Description, StringComparison.OrdinalIgnoreCase);
-        var s = FogSettings.Defaults(2);
+        var s = OldTier2Volume();
         Assert.Equal("0.4", s.Get("OuterFollowShare"));
         Assert.True(s.TrySet("OuterFollowShare", "-1")); Assert.Equal(0f, s.OuterFollowShare);
         Assert.True(s.TrySet("OuterFollowShare", "3")); Assert.Equal(1f, s.OuterFollowShare);
@@ -717,7 +735,7 @@ public class FogSettingsTests
         Assert.Equal(200, FogSettings.OuterVolumeParticleCap);
         Assert.Equal(0.7f, FogSettings.OuterFollowRadiusFactor, 5);
         Assert.Equal(0.6f, FogSettings.OuterFollowBurstFraction, 5);
-        var s = FogSettings.Defaults(2);
+        var s = OldTier2Volume();
         Assert.Equal(0.4f, s.OuterFollowShareEffective, 5);
         Assert.True(s.OuterHasFollow);
         Assert.True(s.OuterHasTrail);
@@ -753,18 +771,18 @@ public class FogSettingsTests
         Assert.Equal(80, s.OuterFollowBurstCount);   // the whole burst follows
         Assert.Equal(10f, s.OuterFollowRate, 4);
         // Without OuterTrail the whole volume already moves with the player: no split, one system.
-        var local = FogSettings.Defaults(2);
+        var local = OldTier2Volume();
         local.OuterTrail = false;
         Assert.Equal(0f, local.OuterFollowShareEffective);
         Assert.False(local.OuterHasFollow);
         Assert.Equal(10f, local.OuterTrailRate, 4);
         // The ring is never split.
-        var ring = FogSettings.Defaults(2);
+        var ring = OldTier2Volume();
         ring.OuterShape = FogOuterShape.Ring;
         Assert.Equal(0f, ring.OuterFollowShareEffective);
         Assert.Equal(FogSettings.MaxParticles(ring.OuterRate, ring.OuterLifetime), ring.OuterTrailMaxParticles);
         // An inactive outer layer has no systems.
-        var off = FogSettings.Defaults(2);
+        var off = OldTier2Volume();
         off.OuterEnabled = false;
         Assert.False(off.OuterHasFollow);
         Assert.False(off.OuterHasTrail);
@@ -776,7 +794,7 @@ public class FogSettingsTests
         // Round R ruling A3/A4: follow puffs 0.85 x OuterSize; they orbit at 0.15 m/s at the reference radius (0.65 x follow radius).
         Assert.Equal(0.85f, FogSettings.OuterFollowSizeFactor, 5);
         Assert.Equal(0.15f, FogSettings.OuterFollowTangentialSpeed, 5);
-        var s = FogSettings.Defaults(2);
+        var s = OldTier2Volume();
         Assert.Equal(5.5f * 0.85f, s.OuterFollowSize, 4);
         var reference = s.OuterFollowRadius * FogSettings.OuterFollowOrbitRadiusFactor;
         Assert.Equal(0.15f / reference, s.OuterFollowOrbitalRadPerSecond, 4);
@@ -980,7 +998,7 @@ public class FogSettingsTests
     {
         // Round T ruling 4 on the real defaults: several puffs overlap at the player (cap active), the centre column stays at
         // MaxOpacity, and a puff at the player still keeps a visible part of OuterAlpha.
-        var s = FogSettings.Defaults(tier);
+        var s = (tier == 1 ? FogSettings.Defaults(1) : OldTier2Volume());
         Assert.Equal(0.5f, FogSettings.OuterMaxColumnOpacity, 5);
         Assert.True(s.OuterCentreOverlap > 5f, $"centre overlap {s.OuterCentreOverlap}");
         var cap = s.OuterOverlapCap;
@@ -990,7 +1008,7 @@ public class FogSettingsTests
         Assert.InRange(centre, 0.2f, 1f);
         Assert.True(cap.ColumnOpacity(0f, s.OuterRadius, centre) <= FogSettings.OuterMaxColumnOpacity + 1e-4f);
         // Inactive layers have no cap.
-        var off = FogSettings.Defaults(tier);
+        var off = (tier == 1 ? FogSettings.Defaults(1) : OldTier2Volume());
         off.OuterEnabled = false;
         Assert.False(off.OuterOverlapCap.Active);
     }
@@ -1104,12 +1122,12 @@ public class FloatListNonFiniteTests
     }
 
     [Fact]
-    public void SoftFogMaterial_IsTheDefaultOfEveryTier()
+    public void SoftFogMaterial_IsTheGeneralDefault_WispsOnEveryTier()
     {
         Assert.Equal("soft", FogSettings.DefaultFogMaterial);
         Assert.Contains("soft", FogSettings.FogMaterialNames);
         Assert.Equal("soft", FogSettings.NormalizeFogMaterial(" SOFT "));
-        for (var t = 1; t <= 3; t++) Assert.Equal("soft", FogSettings.Defaults(t).FogMaterial);
+        for (var t = 1; t <= 3; t++) Assert.Equal("wisp", FogSettings.Defaults(t).FogMaterial);
         // soft is a swamp_mist copy with a generated texture: it is not borrowed from another prefab.
         Assert.Equal("swamp_mist", FogSettings.SoftFogBase);
     }
@@ -1172,7 +1190,12 @@ public class FloatListNonFiniteTests
     {
         Assert.Contains(FogSettings.Keys, k => k.Name == "OuterShape" && k.Kind == FogValueKind.Text);
         var s = FogSettings.Defaults(2);
-        Assert.Equal("Volume", s.Get("OuterShape"));
+        Assert.Equal("Banks", s.Get("OuterShape"));
+        Assert.Equal("Volume", FogSettings.Defaults(1).Get("OuterShape"));
+        Assert.True(s.TrySet("OuterShape", "volume"));
+        Assert.Equal(FogOuterShape.Volume, s.OuterShape);
+        Assert.True(s.TrySet("OuterShape", "BANKS"));
+        Assert.True(s.OuterIsBanks);
         Assert.True(s.TrySet("OuterShape", " ring "));
         Assert.Equal(FogOuterShape.Ring, s.OuterShape);
         Assert.Equal("Ring", s.Get("OuterShape"));
@@ -1224,22 +1247,38 @@ public class FloatListNonFiniteTests
         Assert.Equal(FogSettings.AnchorNames.Length, s.Anchors.Count);
         Assert.All(s.Anchors, a => Assert.True(a.Enabled, a.Name));
         Assert.All(s.Anchors, a => Assert.True(a.Radius >= 0.12f - 1e-5f, $"{a.Name} radius {a.Radius}"));
-        Assert.Equal(0.6f, s.SpreadY, 5);
+        Assert.Equal(1.5f, s.SpreadY, 5);
         Assert.Equal(0f, s.Emission);
-        Assert.True(s.GroundEnabled);
+        Assert.Equal(tier == 1, s.GroundEnabled);
     }
 
     [Fact]
-    public void Tier3_Untouched()
+    public void Tier3_AlmostInvisible()
     {
+        // Revision 16 (user: "really almost invisible"): no wide fog, no fog at the feet, about three thin dark wisps on the whole body.
         var t3 = FogSettings.Defaults(3);
-        Assert.False(t3.Enabled);
-        Assert.False(t3.OuterEnabled);
-        Assert.False(t3.GroundEnabled);
-        Assert.Equal(4f, t3.Rate, 5);
-        Assert.Equal(1.5f, t3.Size, 5);
-        Assert.Equal(1.4f, t3.OuterRadius, 5);
-        Assert.True(t3.OuterHorizontal);
+        Assert.False(t3.OuterActive);
+        Assert.False(t3.GroundActive);
+        float Alive(FogSettings s) { var n = 0f; foreach (var a in s.Anchors) if (a.Enabled) n += s.Rate * s.InnerRateFactor(a.Name) * s.Lifetime; return n; }
+        Assert.InRange(Alive(t3), 2f, 4.5f);
+        Assert.True(Alive(t3) * t3.Alpha * t3.Size * t3.Size < 0.05f * Alive(FogSettings.Defaults(1)) * FogSettings.Defaults(1).Alpha);
+        Assert.True(t3.R < 0.15f && t3.G < 0.15f && t3.B < 0.15f);
+        Assert.Equal(0f, t3.Emission);
+        Assert.True(t3.DistortionStrength < FogSettings.Defaults(2).DistortionStrength);
+    }
+
+    [Fact]
+    public void OuterSelfAlpha_KeyClampsAndOnlyDimsTheOwnView()
+    {
+        var s = FogSettings.Defaults(2);
+        Assert.Equal("0.6", s.Get("OuterSelfAlpha"));
+        Assert.Equal(s.OuterAlpha, s.BankAlpha(false, false), 5);
+        Assert.Equal(s.OuterAlpha * 0.6f, s.BankAlpha(false, true), 5);
+        Assert.Equal(s.OuterAlpha * FogBankField.HazeAlpha, s.BankAlpha(true, false), 5);
+        Assert.True(s.TrySet("OuterSelfAlpha", "3")); Assert.Equal(1f, s.OuterSelfAlpha);
+        Assert.True(s.TrySet("OuterSelfAlpha", "-1")); Assert.Equal(0f, s.OuterSelfAlpha);
+        Assert.False(s.TrySet("OuterSelfAlpha", "dim"));
+        Assert.Equal(0f, s.Clone().OuterSelfAlpha);
     }
 
     [Fact]
@@ -1300,24 +1339,25 @@ public class FloatListNonFiniteTests
         Assert.Equal(24, FogSettings.InnerParticleCap);
         Assert.Equal(200, FogSettings.OuterVolumeParticleCap);   // round T (round R 140)
         Assert.Equal(300, FogSettings.ParticleHardCap);
-        var s = FogSettings.Defaults(2);   // inner 14/s x 2.5 s = 35 wanted
+        var s = FogSettingsTests.OldTier2Volume();
+        s.Rate = 14f;   // 14/s x 2.6 s = 36 wanted
         Assert.Equal(24, s.InnerMaxParticles);
         s.Rate = 1f; s.Lifetime = 1f;     // small budgets stay below the cap (MaxParticles minimum 8)
         Assert.Equal(FogSettings.MaxParticles(1f, 1f), s.InnerMaxParticles);
         Assert.True(s.InnerMaxParticles <= 24);
         // Mesh: one emitter for the body, capped at 10 per enabled anchor.
-        var m = FogSettings.Defaults(2);
+        var m = FogSettingsTests.OldTier2Volume();
         Assert.Equal(Math.Min(24 * 13, FogSettings.MaxParticles(m.MeshEmitterRate(13), m.Lifetime)), m.MeshMaxParticles(13));
         Assert.Equal(Math.Min(48, FogSettings.MaxParticles(m.MeshEmitterRate(2), m.Lifetime)), m.MeshMaxParticles(2));
         Assert.True(m.MeshMaxParticles(0) >= 8);
         // Volume: 4/s + 2/m, 9 s -> capped at 40.
-        var v = FogSettings.Defaults(2);
+        var v = FogSettingsTests.OldTier2Volume();
         v.OuterFollowShare = 0f;   // round Q: one system takes the whole cap
         Assert.Equal(Math.Min(200, FogSettings.MaxParticles(v.OuterRate + v.OuterEffectiveRateDistance * FogSettings.GroundBudgetSpeed, v.OuterLifetime)), v.OuterMaxParticles);
         v.OuterRate = 1f; v.OuterRateDistance = 0f; v.OuterLifetime = 2f;
         Assert.Equal(FogSettings.MaxParticles(1f, 2f), v.OuterMaxParticles);
         // Ring keeps the round J budget (rate x lifetime, hard cap only).
-        var r = FogSettings.Defaults(2);
+        var r = FogSettingsTests.OldTier2Volume();
         r.OuterShape = FogOuterShape.Ring; r.OuterRate = 14f; r.OuterLifetime = 3f;
         Assert.Equal(FogSettings.MaxParticles(14f, 3f), r.OuterMaxParticles);
     }
@@ -1326,7 +1366,7 @@ public class FloatListNonFiniteTests
     public void OuterRateDistance_KeyClampsAndOnlyCountsInWorldSpace()
     {
         Assert.Contains(FogSettings.Keys, k => k.Name == "OuterRateDistance" && k.Kind == FogValueKind.Float);
-        var s = FogSettings.Defaults(2);
+        var s = FogSettingsTests.OldTier2Volume();
         Assert.Equal("4", s.Get("OuterRateDistance"));   // round P: tier II 4 per metre
         Assert.True(s.TrySet("OuterRateDistance", "-3")); Assert.Equal(0f, s.OuterRateDistance);
         Assert.True(s.TrySet("OuterRateDistance", "1.5")); Assert.Equal(1.5f, s.OuterRateDistance, 5);
@@ -1366,21 +1406,15 @@ public class FloatListNonFiniteTests
         var s = FogSettings.Defaults(tier);
         // Darker than the sky so overlaps read as haze; never white.
         Assert.True(s.R <= 0.6f && s.G <= 0.6f && s.B <= 0.6f);
-        // Round O: alphas halfway between rounds L and M; round S: lighter, the body stays visible through the fog.
-        Assert.InRange(s.Alpha, 0.1f, 0.16f);
+        // The body cloud is wisps since 0.5.0: Wisps_StayLighterThanTheOldCloud checks its opacity.
         // Round P: the wide fog must read by day; tier II stronger than tier I. Round S: never concealing (at most 0.5).
         // Round T: subtle, 0.3 / 0.4.
-        Assert.InRange(s.OuterAlpha, 0.3f, 0.5f);
-        Assert.True(FogSettings.Defaults(2).OuterAlpha >= 0.4f);
+        // Revision 16: tier II is meant to conceal; its alpha is per torn wisp.
         Assert.True(FogSettings.Defaults(2).OuterAlpha > FogSettings.Defaults(1).OuterAlpha);
         Assert.InRange(s.GroundAlpha, 0.12f, 0.18f);
         Assert.Equal(0f, s.Emission);
-        // Round O: fewer, larger particles per bone.
-        Assert.Equal(tier == 1 ? 7f : 9f, s.Rate, 5);
-        Assert.Equal(tier == 1 ? 1.1f : 1.2f, s.Size, 5);
         Assert.Equal(tier == 1 ? 2.4f : 2.6f, s.Lifetime, 5);
-        Assert.Equal(tier == 1 ? 0.12f : 0.14f, s.Alpha, 5);
-        Assert.Equal(tier == 1 ? 0.3f : 0.4f, s.OuterAlpha, 5);
+        Assert.Equal(tier == 1 ? 0.3f : 0.62f, s.OuterAlpha, 5);
         Assert.Equal(tier == 1 ? 0.14f : 0.16f, s.GroundAlpha, 5);
     }
 }

@@ -462,7 +462,7 @@ Wind:
 
 ## Plan 5 – plants variation round (blossom angles, fern ages, embedded groups)
 
-Preview: `tools/blender/preview-plants-v6.png`. Bundles rebuilt; the log lists `Plant_T2_d/e`, `Plant_T3_d/e` among the plant prefabs.
+Preview: `tools/blender/preview-plants-v7.png`. Bundles rebuilt; the log lists `Plant_T2_d/e`, `Plant_T3_d/e` among the plant prefabs.
 
 - [ ] Log: `plants: IP_BaldrsTear built (T2, ..., variants a/b/c/d/e mixed by position ...)`, same for `IP_HelsEmberFern`; `IP_BaldrsTear_a..e` and `IP_HelsEmberFern_a..e` exist (`ip_prefabs IP_BaldrsTear_`)
 - [ ] Log: `plants: vegetation IP_BaldrsTear: ... ground offset -0.03 m, ground tilt chance 1` (and the fern); `ip_veg` prints `ground offset -0.03, ground tilt chance 1` for both
@@ -773,3 +773,42 @@ high reading is not. Write every reading into the table of the run.
 | F. Server | dedicated server, one or two players walking through old Mountains/Ashlands zones for 60 min | server process RSS every 15 min (`ps -o rss= -p "$(pgrep -f '[v]alheim_server')"`), the `plants: retrofit N zones evaluated` summaries |
 
 - [ ] Run recorded (date, build, table above filled in); verdict PASS (no leak suspect), CONCERNS (a suspect with its step) or FAIL (the game slows down, errors repeat or memory keeps climbing)
+
+## 0.5.0 – new look (meads, bases, goggles, icons; not verified in game)
+
+Built without Unity and the game. First: `make unity-setup`, `make bundle` (commit the generated `.meta`, `.mat`, `.prefab` files and `InvisibilityPotion/Assets/ip_assets`), `make build`, `make run`. Do not run `make models` for this check: the committed FBX files and textures are the ones to test.
+
+- [ ] `build/unity-setup.log`: every material except `bottle_mist_t1..3` says `pixel texture WxH`; no `Failed`, no missing `_EmissionMap`
+- [ ] Startup log: `assets: loaded 'ip_assets' ...`, `assets: shader check ...: 0 material(s) still had a JVLmock_ shader`; note the new bundle size
+- [ ] Meads on a table, held, dropped and on the item stand: hard square texels (not blurred), about as coarse as the item stand's wood; runes upright, readable and not mirrored; no seams or shifted texels
+- [ ] Brightness next to vanilla meads by day, at night and by a fire: not brighter or more colourful; silver reads as worn metal, neither white nor black
+- [ ] Mead bases on the Serving Tray and on the ground: brew level below the rim, swirl visible
+- [ ] Goggles I/II/III worn (`ip_give goggles 1..3`), from the front, the side and behind: lenses visible, nothing inside the head, the strap follows the head; III glimmers, it does not light up the face; also with long hair and a beard
+- [ ] The cork wisp still rises from each mead in its tier colour
+- [ ] Inventory icons of the nine items are lit and readable
+- [ ] Status icons in the HUD: T1, T2, T3, Veil Broken, Veil Cooldown (with the vanilla red cross) can be told apart, by day and at night
+- [ ] Sizes: the startup log has one line per item, `assets: size MeadInvisibility_T2 0.xxx m (x..), vanilla MeadHealthMinor 0.xxx m`; T2 equals vanilla, T1 is 8 % smaller, T3 8 % bigger, bases equal `MeadBaseHealthMinor`; no `not measurable` warning. Paste the lines
+- [ ] Sizes by eye: a vanilla mead and the three veil meads side by side on a Serving Tray, on the ground (`ip_spawn MeadHealthMinor`), on an item stand and in the hand; the same for the bases
+- [ ] Ingredients next to a dropped vanilla Thistle: the log lines `assets: size VeilIngredient_TN ...` give both sizes (fixed factor x8, not fitted). Too big?
+- [ ] Plants from every side: leaves visible from both sides, pixelated edges, no black or white fringes, not thinned out at 20 m
+- [ ] Huldra's Hair on fir and pine (`ip_lichen force`): the beards hang down, nothing sinks into the bark or floats; stages 1 to 3 (`ip_grow`) read as growth
+- [ ] Foliage cards from the back, sun behind you: as bright as the front (`_TwoSidedNormals` 1). Black or inverted backs: report it
+- [ ] T3 in a clearing and under a tree: no flat tan square next to the body (visible in `docs/screenshots/tier3-shadow-veil.jpg`, cause unknown). If it shows up, does it move with you? Then run `ip_components Player` and attach the output
+- [ ] Wind: beards, leaves and fronds sway; glowing capsules and the tear stay close to their fronds
+- [ ] Hel's Ember Fern by day and night in the Ashlands: fronds readable, not a black silhouette
+- [ ] Veil fog: `Config migration (look defaults revision 16): ...` once, with `[Tier2]`/`[Tier3] BodyVeilMode Distortion -> Haze`; `veil fog: wisp material from 'ip_fog_soft' ...: _MainTex 256x256, 4 torn shapes`
+- [ ] Veil fog T1 by day: torn wisps, no white glow, denser at the legs, normal body. Too bright or too dark: `ip_fogui`, Color (0.42/0.44/0.46 is an estimate)
+- [ ] Haze body (T2, T3): the log says `veil haze: borrowed material 'heathaze_distortion' ...`, not `veil mode Haze: material ... not found`. The body only bends the background: no colour, no white or black figure, no holes. Opaque or white: `ip_veil distortion 3` and report it
+- [ ] T3 in full sun, in shade and at night: almost invisible while standing, a slight ripple while moving, now and then one thin dark wisp. Strength: `ip_veil look distortion <strength> 3` (default 0.02)
+- [ ] T2 and T3 in the sun: no body shadow on the ground, from any side; after the effect ends the shadow, body, hair, armour and held items are back to normal
+- [ ] T2, the field: large, separate banks, there at once after drinking; you are not in the middle. Best with a second player who says where they think you are; standing, sneaking and running
+- [ ] T2, your own view: enemies at 10 m still visible (`OuterSelfAlpha` 0.6)
+- [ ] T2 on a slope, on the upper floor of a house, at the shore, in a dungeon: banks lie on the ground or the water, the one next to you at your feet; nothing floats at your head
+- [ ] T2, frame rate: `ip_fog dump` shows about 170 particles in `banks` and `banks haze` together; no visible drop with two players in T2
+- [ ] T2, armour change and portal: the field is rebuilt or follows within a few seconds, no fog stays behind for good
+- [ ] The wisps differ from each other. If every puff shows four small wisps in a square, the shader ignores the texture sheet: report it
+- [ ] Veil fog at night, by a fire and in rain: neither glowing nor black; walking and running: the wisps follow the body
+- [ ] T1: the wide fog is still smooth and still visible by day in its darker grey
+- [ ] End warning, each tier: in the last 10 s the real body shows and the fog vanishes seven times for about a quarter of a second, faster towards the end; after the end body, hair, armour, held items and shadow are normal. Also: change armour during the last 10 s, and get hit in the last 10 s (T2)
+- [ ] End warning with a second player (T2; T3 with the Allfather's Eye): they see no flicker. `[Veil] EndWarning = false`: no flicker
+- [ ] German: set the game to German; items, effects, plants, pieces and messages are German with correct umlauts, nothing in square brackets, no line too long for its box. Compare the terms with the vanilla ones: Metmischung, Aschenlande, Gebirge, Flammenmetall, bestellter Boden (from fan guides, not from the game files)

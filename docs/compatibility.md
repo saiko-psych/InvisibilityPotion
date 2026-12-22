@@ -78,7 +78,7 @@ All namespaced `IP_*` (no collision with vanilla or other mods expected):
 ## 4. Network and config sync
 
 - `[NetworkCompatibility(EveryoneMustHaveMod, VersionStrictness.Minor)]`: Jötunn compares the mod lists at connect. Server and
-  every client need InvisibilityPotion with the **same major.minor** (0.4.x with 0.4.y is fine, 0.3 with 0.4 is refused). A
+  every client need InvisibilityPotion with the **same major.minor** (0.5.x with 0.5.y is fine, 0.4 with 0.5 is refused). A
   vanilla client cannot join a server running the mod, and a client with the mod cannot join a server without it.
 - Gameplay config (`[TierN]`, `[General]`, `[Plants]`, `[Goggles]`) is bound with `ConfigurationManagerAttributes.IsAdminOnly`:
   Jötunn's `SynchronizationManager` pushes the server values to clients on join and on change, and only admins (server
@@ -150,6 +150,8 @@ and declared against exactly those (`JotunnLib` 2.30.0 in the csproj; manifest d
 | BepInEx core | `BepInEx.dll` **5.4.23.5** (`+ef506e0`, sha256 `f09821b2...`) from `$(VALHEIM_INSTALL)/BepInEx/core/`: JotunnLib's `JotunnLibRefsCorlib.props` references `$(BEPINEX_PATH)/core/BepInEx.dll`, it is not a NuGet package | `denikson-BepInExPack_Valheim-5.4.2350` | Pack 5.4.2350 and 5.4.2351: both ship BepInEx 5.4.23.5 (assembly version identical; 2351 is commit `fd72254`, logging changes and Doorstop 4.5.0) |
 | Game | Valheim 1.0.17 since 0.4.1, 1.0.16 before (`$(VALHEIM_INSTALL)`) | – | 1.0.17; 1.0.20 (2026-10-15) and 1.0.21 (2026-10-28) are released but not decompiled or tested yet (`docs/testing.md` 0.4.2) |
 
+Checked on 2026-12-22: Jötunn **2.30.3** is on NuGet. The mod sources bind against the public 2.30.0 and 2.30.3 `Jotunn.dll` with identical results (Roslyn semantic check without the game DLLs, so calls that involve game types are only partly covered). `make compat-check` now defaults to 2.30.3 and still has to run on a machine with the game; the pin stays 2.30.0.
+
 Checked on 2026-11-04 (Jötunn `CHANGELOG.md` on the `prod` branch on GitHub): no Jötunn release after 2.30.2, so the pin and `make compat-check` stay as they are. BepInExPack_Valheim **5.4.2360** (2026-10-28, Thunderstore changelog): BepInEx core 5.4.23.5 -> 5.4.23.6, UnityDoorstop 4.6.0 (fixes a Windows buffer overflow in the boot.config redirect hook), macOS start script and Apple Silicon fixes; no Valheim-specific API change is listed. Jötunn does not compare the pack version, so mixing 5.4.2350 and 5.4.2360 between server and clients is not refused; building against 5.4.23.6 is untested. Valheim 1.0.21 official notes (valheim.com/news/patch-1-0-21): crossplay stays functional, no AI, stealth, ZDO-sending, vegetation or plant-growth change is listed; Deep North trees now drop Timberwood cones (a new tree, not in `TreeLichen`'s fir/pine list, so it never carries Huldra's Hair); a network-incompatible update is announced as "coming soon". Patch notes do not show changed method signatures: only `make decompile` does.
 
 Checked on 2026-10-03: the dev machine's installed pack is 5.4.2350 (`changelog.txt` "Bump Thunderstore version to 5.4.2350",
@@ -193,8 +195,8 @@ mismatch when major and minor are equal and the patch differs. So a **client wit
 refused**: the server logs `Mod version mismatch Jotunn: Server 2.30.0, Client 2.30.2` and `Disconnecting modded client with
 incompatible version message`, sends `Error` (incompatible version), and the client shows Jötunn's compatibility window. The
 same happens the other way round. Every player who joins the author's server needs Jötunn **2.30.0** exactly; players who
-already have 2.30.2 (installed by hand, by a mod manager or as another mod's dependency) must replace it with 2.30.0. InvisibilityPotion's own check is `Minor`, so 0.4.x
-clients join a 0.4.y server; only Jötunn's patch check is strict.
+already have 2.30.2 (installed by hand, by a mod manager or as another mod's dependency) must replace it with 2.30.0. InvisibilityPotion's own check is `Minor`, so 0.5.x
+clients join a 0.5.y server; only Jötunn's patch check is strict.
 
 Rebuilding against a newer Jötunn later: change `JotunnLib` in the csproj and the manifest dependency together, and rerun
 `scripts/server-setup.sh --jotunn <version>` on servers we manage.

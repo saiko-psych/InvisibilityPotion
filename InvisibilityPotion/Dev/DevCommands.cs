@@ -62,7 +62,7 @@ namespace InvisibilityPotion.Dev
         {
             public override string Name => "ip_veil";
             public override string Help =>
-                "ip_veil: print modes | ip_veil <none|cutoff|hide|tint|ghost|distortion|shadow|spirit> [tier]: override the body mode of your current (or the given) tier, none = mode Off | " +
+                "ip_veil: print modes | ip_veil <none|cutoff|hide|tint|ghost|distortion|shadow|spirit|haze> [tier]: override the body mode of your current (or the given) tier, none = mode Off | " +
                 "ip_veil off [tier|all]: clear the override | ip_veil look distortion <strength 0..5> [alpha 0..1] [wave, -1 = borrowed] [tier] | ip_veil look ghost <alpha 0..1> [emission 0..5] | " +
                 "ip_veil look shadow <alpha 0..1> | ip_veil look spirit <strength 0..10> [r g b] | " +
                 "ip_veil save: writes ghost/shadow/spirit to [Veil] and every tier's look (incl. distortion) to [Fog.TierN]";

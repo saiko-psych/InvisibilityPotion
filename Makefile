@@ -37,7 +37,7 @@ package: ## Build Release and zip the Thunderstore package (refuses while Valhei
 
 # Proves the code compiles against the newest Jötunn (API superset of the pinned 2.30.0); nothing is deployed or packaged
 # (IP_SKIP_PUBLISH: the Release publish step used to copy this build into Package/ and rebuild the Thunderstore zip).
-JOTUNN_LATEST ?= 2.30.2
+JOTUNN_LATEST ?= 2.30.3
 compat-check: ## Compile Release against JOTUNN_LATEST into build/compat (no deploy)
 	dotnet build InvisibilityPotion/InvisibilityPotion.csproj -c Release -nologo -v minimal -p:JotunnVersion=$(JOTUNN_LATEST) -p:IP_SKIP_PUBLISH=1 -p:OutDir=$(CURDIR)/build/compat/bin/
 	@dotnet restore InvisibilityPotion/InvisibilityPotion.csproj -v quiet > /dev/null   # back to the pinned version for the next normal build
@@ -111,7 +111,7 @@ bundle: ## Build the asset bundle headless (TARGET=linux|windows) and copy it to
 # Blender models (see tools/blender/README.md). SKIP_BLENDER=1 only copies what tools/blender/out/ already holds.
 BLENDER ?= blender
 SKIP_BLENDER ?=
-models: ## Run every tools/blender/make_*.py headless, then copy tools/blender/out/*.fbx into the Unity project
+models: ## Run every tools/blender/make_*.py headless, then copy the FBX files and pixel textures into the Unity project
 	@mkdir -p build
 	@if [ "$(SKIP_BLENDER)" != "1" ]; then \
 		for s in tools/blender/make_*.py; do echo "== $$s"; "$(BLENDER)" -b --python-exit-code 1 --python "$$s" > "build/blender-$$(basename $$s .py).log" 2>&1 \
@@ -119,4 +119,6 @@ models: ## Run every tools/blender/make_*.py headless, then copy tools/blender/o
 	@mkdir -p "$(UNITY_PROJECT)/Assets/Models"
 	@ls tools/blender/out/*.fbx > /dev/null 2>&1 || { echo "no FBX in tools/blender/out/"; exit 1; }
 	cp tools/blender/out/*.fbx "$(UNITY_PROJECT)/Assets/Models/"
+	@mkdir -p "$(UNITY_PROJECT)/Assets/Textures"
+	@if ls tools/blender/out/textures/*.png > /dev/null 2>&1; then cp tools/blender/out/textures/*.png "$(UNITY_PROJECT)/Assets/Textures/"; fi
 	@ls "$(UNITY_PROJECT)/Assets/Models/"*.fbx | wc -l | xargs echo "FBX files in Assets/Models:"

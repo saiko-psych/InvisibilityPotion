@@ -27,6 +27,8 @@ namespace InvisibilityPotion.Config
         public static event Action Changed;
 
         /// <summary>[Veil] PotionVfxSource: vanilla mead prefab whose start/stop effects the potions use (read at item registration).</summary>
+        /// <summary>[Veil] EndWarning (0.5.0).</summary>
+        public static bool EndWarning => _lookEntries.TryGetValue("EndWarning", out var e) && ((ConfigEntry<bool>)e).Value;
         public static string PotionVfxSource => _lookEntries.TryGetValue("PotionVfxSource", out var e) ? ((ConfigEntry<string>)e).Value : Items.PotionVfx.DefaultSource;
 
         /// <summary>The tier's fog/look settings from [Fog.TierN]. A fresh object per Refresh; FogVeil clones it for live tuning.</summary>
@@ -65,6 +67,7 @@ namespace InvisibilityPotion.Config
             BindLook(FogSection, "FogAlphaMode", FogAlphaMode.Both.ToString(),
                      FogSettings.Readme + "\n\nFogAlphaMode: where the fog alpha goes (all tiers): Both (split between material and particle colour), Material or Vertex");
             for (var t = 1; t <= 3; t++) BindFogTier(t);
+            BindLook(VeilSection, "EndWarning", true, "Your veil flickers in its last 10 seconds as a warning. Only you see it: other players and enemies notice nothing");
             BindLook(VeilSection, "GhostColor", "0.75,0.8,0.9,1", "Colour of the Ghost body mode as r,g,b,a (_Color; the shader is alpha-tested, low alpha may cut the body away)");
             BindLook(VeilSection, "GhostEmission", 0.25f, "Multiplier on the Ghost material's glow (_EmissionColor); 1 = vanilla ghost glow");
             BindLook(VeilSection, "ShadowColor", "0,0,0,0.12", "Colour of the Shadow body mode as r,g,b,a (_Color of a copy of the vanilla ShadowPerson material, transparent; alpha = opacity)");
@@ -120,7 +123,7 @@ namespace InvisibilityPotion.Config
                                     "Shown in the status bar like a vanilla potion cooldown. 0 = no cooldown"),
                 ["Recipe"] = Bind(section, "Recipe", recipe, "Mead base recipe at the cauldron: Item:Amount,Item:Amount. Read once at startup from the local file; applies locally and is not server-controlled yet"),
                 ["BodyVeilMode"] = Bind(section, "BodyVeilMode", bodyMode,
-                                        $"How the hidden player's body is drawn. Exactly one of (case-sensitive, an unknown value falls back to the default): Off, Cutoff, Hide, Tint, Ghost, Distortion, Shadow, Spirit. Fog and distortion look: [Fog.Tier{tier}]. The Debug command ip_veil overrides it in memory",
+                                        $"How the hidden player's body is drawn. Exactly one of (case-sensitive, an unknown value falls back to the default): Off, Cutoff, Hide, Tint, Ghost, Distortion, Shadow, Spirit, Haze. Fog and distortion look: [Fog.Tier{tier}]. The Debug command ip_veil overrides it in memory",
                                         ModeValues(bodyMode)),
             };
             _tierEntries[tier] = e;
@@ -167,8 +170,8 @@ namespace InvisibilityPotion.Config
             var t2Mode = (ConfigEntry<string>)_tierEntries[2]["BodyVeilMode"];
             if (orphans.ContainsKey(new ConfigDefinition("Tier2", "FogDensity")) && t2Mode.Value == "Ghost")
             {
-                t2Mode.Value = "Distortion";
-                Plugin.Log?.LogInfo("Config migration: [Tier2] BodyVeilMode Ghost (old default) -> Distortion (new default)");
+                t2Mode.Value = LookDefaults.BodyVeilModes[2];
+                Plugin.Log?.LogInfo($"Config migration: [Tier2] BodyVeilMode Ghost (old default) -> {LookDefaults.BodyVeilModes[2]} (new default)");
             }
             var removed = new List<string>();
             var kept = new List<string>();
@@ -228,7 +231,8 @@ namespace InvisibilityPotion.Config
         /// file ([Fog] LookDefaultsRevision below the current revision) the [Fog.TierN] sections of <see cref="LookDefaults.ResetTiers"/>
         /// are reset to the new defaults (every bound key, including the new Ground* keys), the obsolete outer factor keys are
         /// logged with their values (MigrateAndDropOrphans then removes them), and [Tier1] BodyVeilMode Distortion (the revision 1/2
-        /// default) becomes Off for files below revision 3. Tier III is untouched (approved as is). The log lists what happened.
+        /// default) becomes Off for files below revision 3. Revision 16 (0.5.0) resets tier III too and turns [Tier2]/[Tier3] BodyVeilMode
+        /// Distortion (the old default) into Haze. The log lists what happened.
         /// </summary>
         private static void MigrateLookDefaults()
         {
@@ -267,11 +271,15 @@ namespace InvisibilityPotion.Config
                         foreach (var key in FogSettings.ObsoleteKeys)
                             if (orphans.TryGetValue(new ConfigDefinition($"Fog.Tier{t}", key), out var old))
                                 Plugin.Log?.LogInfo($"Config migration: [Fog.Tier{t}] {key} = {old} is obsolete (replaced by the absolute OuterRadius/OuterAlpha/OuterRate/OuterSize/OuterLifetime) and removed");
-                var t1Mode = (ConfigEntry<string>)_tierEntries[1]["BodyVeilMode"];
-                var oldMode = t1Mode.Value;
-                var newMode = LookDefaults.MigrateBodyVeilMode(1, oldMode, rev.Value);
-                var modeChanged = newMode != oldMode;
-                if (modeChanged) t1Mode.Value = newMode;
+                var modeChanges = "";
+                for (var t = 1; t <= 3; t++)
+                {
+                    var mode = (ConfigEntry<string>)_tierEntries[t]["BodyVeilMode"];
+                    var newMode = LookDefaults.MigrateBodyVeilMode(t, mode.Value, rev.Value);
+                    if (newMode == mode.Value) continue;
+                    modeChanges += $"; [Tier{t}] BodyVeilMode {mode.Value} -> {newMode}";
+                    mode.Value = newMode;
+                }
                 // Revision 5: FogMaterial swamp_mist (the old default) becomes soft on every tier; other choices stay.
                 var materialsChanged = 0;
                 for (var t = 1; t <= 3; t++)
@@ -284,11 +292,11 @@ namespace InvisibilityPotion.Config
                     materialsChanged++;
                 }
                 rev.Value = LookDefaultsRevision;
-                Plugin.Log?.LogInfo(differing == 0 && outerReset == 0 && !modeChanged && materialsChanged == 0
+                Plugin.Log?.LogInfo(differing == 0 && outerReset == 0 && modeChanges.Length == 0 && materialsChanged == 0
                     ? $"Config migration (look defaults revision {LookDefaultsRevision}): nothing to change, the file already holds the defaults"
-                    : $"Config migration (look defaults revision {LookDefaultsRevision}): {differing} [Fog.Tier1]/[Fog.Tier2] values reset to the new defaults" +
+                    : $"Config migration (look defaults revision {LookDefaultsRevision}): {differing} [Fog.TierN] values reset to the new defaults" +
                       (outerReset > 0 ? $"; {outerReset} [Fog.Tier2] Outer* values reset to the ring defaults" : "") +
-                      (modeChanged ? $"; [Tier1] BodyVeilMode {oldMode} -> {newMode}" : "") +
+                      modeChanges +
                       (materialsChanged > 0 ? $"; FogMaterial -> soft on {materialsChanged} tier(s)" : ""));
             }
             catch (Exception ex)
@@ -357,7 +365,7 @@ namespace InvisibilityPotion.Config
 
         private static AcceptableValueRange<float> DebuffMultiplierRange() => new AcceptableValueRange<float>(0f, GameplayDefaults.DebuffMultiplierMax);
 
-        private static readonly string[] BodyVeilModes = { "Off", "Cutoff", "Hide", "Tint", "Ghost", "Distortion", "Shadow", "Spirit" };
+        private static readonly string[] BodyVeilModes = { "Off", "Cutoff", "Hide", "Tint", "Ghost", "Distortion", "Shadow", "Spirit", "Haze" };
 
         /// <summary>The mode names with the tier's default first: BepInEx clamps an unlisted value to the first entry, i.e. the default.</summary>
         private static AcceptableValueList<string> ModeValues(string tierDefault)

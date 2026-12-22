@@ -15,6 +15,9 @@ namespace InvisibilityPotion.Effects
         private TierConfig Cfg => PluginConfig.Tier(Tier);
         private Player Owner => m_character as Player;
 
+        /// <summary>Seconds until the effect ends, as the HUD shows them; infinite without a duration.</summary>
+        public float Remaining => m_ttl > 0f ? m_ttl - m_time : float.PositiveInfinity;
+
         public static SE_Invisibility ActiveOn(Player p)
         {
             if (p == null) return null;

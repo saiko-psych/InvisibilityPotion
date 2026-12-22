@@ -12,7 +12,8 @@ Custom models reach the game through one Unity asset bundle, `ip_assets`, embedd
 | `Assets/Models/*.fbx` | Blender output, copied by `make models`; committed with their `.meta` (importer settings and material remaps are written by `AssetSetup`). |
 | `Assets/Materials/*.mat` | In the bundle. One per Blender material name, written by `AssetSetup`. |
 | `Assets/Prefabs/*.prefab` | In the bundle, written by `AssetSetup`. Layout see "Models and prefabs". Components come from C#. |
-| `Assets/Textures/ip_white.asset` | 4x4 white albedo set as `_MainTex` on every material (the vanilla shaders' default texture is unknown). |
+| `Assets/Textures/ip_white.asset` | 4x4 white albedo set as `_MainTex` on every material without a pixel texture (the vanilla shaders' default texture is unknown). |
+| `Assets/Textures/<material>.png`, `<material>_e.png` | Pixel textures and emission maps (0.5.0), painted by `tools/blender/textures.py`, copied by `make models`. `AssetSetup.PixelTexture` imports them point filtered, uncompressed, repeating; such a material gets a white `_Color`, `_Metallic` 0 and `_Glossiness` from its Blender roughness, and its mesh Low instead of High compression (exact UVs). |
 | `Assets/Editor/BundleBuilder.cs` | `BundleBuilder.Build`: reads `-target linux\|windows` (default linux), assigns bundle name `ip_assets` to everything under `Assets/Prefabs` and `Assets/Materials`, builds `Build/Bundles/<target>/ip_assets` with `ChunkBasedCompression \| StrictMode`, exits 1 on failure. |
 | `Assets/Editor/AssetSetup.cs` | `AssetSetup.Create`: importer settings, materials and prefabs for every FBX in `Assets/Models` (no GUI needed). Replaces the spike's `SpikeSetup`. |
 | `Packages/manifest.json` | Minimal: `com.unity.modules.assetbundle` (required, see below) and `com.unity.toolchain.linux-x86_64` (Unity adds it on its own on Linux). |
@@ -71,14 +72,17 @@ Materials (one `.mat` per Blender material name, shared across FBX files):
 | Material names | Stump shader | Values |
 |---|---|---|
 | `bottle_glass_t1..3` | `JVLmock_Custom/Creature` (fix round 2: Distortion read as broken on a bottle; vanilla potions are opaque `Custom/Creature`) | `_Color` opaque, the Blender colour lerped 25 % toward white. `AssetSetup.UseDistortionGlass = true` restores the Distortion glass |
-| `amber_lens`, `crystal_lens`, `obsidian_lens` | `JVLmock_Custom/Distortion` | `_Color` with the Blender alpha (lenses 0.6 / 0.6 / 0.88 in goggles v3), `_RefractionIntensity` 0.02, `_Glossiness` 0.9 |
-| plant foliage: `huldra_strand`, `huldra_strand_shade`, `huldra_tip`, `baldr_leaf`, `baldr_petal`, `helfern_frond`, `helfern_frond_char` | `JVLmock_Custom/Vegetation` (vanilla name confirmed in the game data, round N) | `_Color`; wind (round N, vanilla values of `CarrotLeafMat`): `_RippleDistance` 0.3, `_RippleSpeed` 100, `_RippleDeadzoneMin/Max` 0.1/0.1, `_SwayDistance` 0.5, `_SwaySpeed` 20, `_PushDistance` 0.3, `_Height` 2 on every foliage material, fern fronds included |
+| goggles lenses since 0.5.0: `amber_glass`, `crystal_glass`, `obsidian_glass` | `JVLmock_Custom/Creature` (the see-through amber lens was invisible in game) | pixel texture, faint emission |
+| until 0.4.2: `amber_lens`, `crystal_lens`, `obsidian_lens` | `JVLmock_Custom/Distortion` | `_Color` with the Blender alpha (lenses 0.6 / 0.6 / 0.88 in goggles v3), `_RefractionIntensity` 0.02, `_Glossiness` 0.9 |
+| plant foliage: `huldra_strand`, `huldra_strand_beard`, `baldr_leaf`, `baldr_petal`, `helfern_frond`, `helfern_frond_char` (0.5.0: cut-out textures, `_Cull` 0, `_Cutoff` 0.5) | `JVLmock_Custom/Vegetation` (vanilla name confirmed in the game data, round N) | `_Color`; wind (round N, vanilla values of `CarrotLeafMat`): `_RippleDistance` 0.3, `_RippleSpeed` 100, `_RippleDeadzoneMin/Max` 0.1/0.1, `_SwayDistance` 0.5, `_SwaySpeed` 20, `_PushDistance` 0.3, `_Height` 2 on every foliage material, fern fronds included |
 | `bottle_mist_t1..3` | `JVLmock_Custom/Creature` | renderer disabled; C# reads the tier colour for the cork wisp |
 | everything else (wood, metal, leather, cork, brew, stones, berries, glowing parts) | `JVLmock_Custom/Creature` (chosen over `/Piece` for one shader everywhere; the `/Piece` stump stays for a comparison) | `_Color` opaque; `_EmissionColor` = colour x Blender emission strength for the 12 emissive materials |
 
 Where the values come from: `_Color` and alpha from the FBX import (Unity's Standard material import, read once before the remap); emission from the `MATS` tables in `tools/blender/make_*.py` (Blender's FBX exporter writes `EmissiveColor` 0,0,0).
 
 C# side: `Items/AssetBundles.cs` (load, asset list, shader safety net), `Items/ModelPrefabs.cs` (item components, size factors, cork wisp, plants), `Items/ModelScale.Core.cs` (size factor per group), `Items/PotionItems.cs` (meads and bases), `Items/GoggleItems.cs`, `Items/IngredientItems.cs`, `Items/ModelItems.cs` (goggles, ingredients, plants, unload), dev commands in `Dev/AssetCommands.cs`, `Dev/MeshExport.cs` (`ip_exportmesh`) and `Dev/MaterialDump.cs` (`ip_matdump`).
+
+Since 0.5.0 bottles and bowls are not scaled by the table below but fitted to the vanilla item: `ModelPrefabs.VanillaSize` measures the largest dimension of `MeadHealthMinor` / `MeadBaseHealthMinor` at registration, `ModelScale.TryFit` returns the factor (tier I x0.92, II x1, III x1.08, bases x1), the same on the ground, in the hand and on the item stand. The fixed factors are the fallback when the measurement is implausible (outside 0.05-1.5 m, logged as a warning).
 
 Size factors (`Items/ModelScale.Core.cs`; fix round 2, round K, items round L): two per group, the **world** size (dropped item on the ground, plant prop) and the **attach** size (worn, held, item stand, armour stand).
 

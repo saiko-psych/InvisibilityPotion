@@ -33,8 +33,18 @@ namespace InvisibilityPotion.Items
                      ?? throw new InvalidOperationException($"cloning {bundlePrefab} as {itemName} failed (name taken?)");
             SetLayer(go, template.layer);
             // Worn / stand size on the prefab's attach; dropped instances grow to the world size (DroppedItemScale, see ModelScale).
-            var attachFactor = ApplyScale(go, bundlePrefab, ModelScale.AttachFactor(bundlePrefab));
-            var ratio = ModelScale.DroppedRatio(bundlePrefab);
+            // Meads and bases: measured against the vanilla template instead (0.5.0), one size everywhere like the vanilla item.
+            var modelSize = Largest(LocalMeshBounds(go));
+            var vanillaSize = VanillaSize(template);
+            var fitted = ModelScale.TryFit(bundlePrefab, vanillaSize, modelSize, out var fit);
+            var attachFactor = ApplyScale(go, bundlePrefab, fitted ? fit : ModelScale.AttachFactor(bundlePrefab));
+            var ratio = fitted ? 1f : ModelScale.DroppedRatio(bundlePrefab);
+            if (!bundlePrefab.StartsWith("Goggles", StringComparison.Ordinal))
+            {
+                var line = $"assets: size {itemName} {modelSize * attachFactor:0.000} m (x{attachFactor:0.00}), vanilla {templateName} {vanillaSize:0.000} m";
+                if (fitted || !bundlePrefab.StartsWith("Mead", StringComparison.Ordinal)) Plugin.Log.LogInfo(line);   // ingredients: fixed size, logged for comparison
+                else Plugin.Log.LogWarning(line + ": not measurable, using the fixed factor");
+            }
 
             var tnv = template.GetComponent<ZNetView>();
             var nv = go.AddComponent<ZNetView>();
@@ -161,6 +171,23 @@ namespace InvisibilityPotion.Items
             attach.localScale = keep * ratio;
             try { return LocalMeshBounds(item); }
             finally { attach.localScale = keep; }
+        }
+
+        private static float Largest(Bounds b) => Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+
+        /// <summary>
+        /// Largest dimension of a vanilla item as it lies in the world: its "attach" child when that holds the mesh (the root may carry
+        /// further helper meshes), else the whole prefab; measured in the root's space, because ItemDrop resets the root scale to 1.
+        /// </summary>
+        private static float VanillaSize(GameObject template)
+        {
+            var attach = template.transform.Find("attach");
+            if (attach != null)
+            {
+                var size = Largest(LocalMeshBounds(attach.gameObject));
+                if (size > 0f) return size * Mathf.Max(Mathf.Abs(attach.localScale.x), Mathf.Max(Mathf.Abs(attach.localScale.y), Mathf.Abs(attach.localScale.z)));
+            }
+            return Largest(LocalMeshBounds(template));
         }
 
         /// <summary>Bounds of all enabled MeshRenderers in the root's local space, from mesh bounds (works on inactive prefabs).</summary>

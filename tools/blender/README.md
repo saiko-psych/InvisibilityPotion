@@ -1,17 +1,17 @@
 # Procedural assets (Blender)
 
-All scripts run headless from the repo root with Blender 5.2: `blender -b --python tools/blender/<script>.py`
+All scripts run headless from the repo root with Blender 5.2 (or 4.0): `blender -b --python tools/blender/<script>.py`
 (1-3 s each). Every script writes into `tools/blender/out/` (gitignored): one FBX per tier, the raw preview render,
 a `.blend` and a `<name>.log` with tri counts. The preview is also copied next to the scripts as `preview-*-vN.png`
 (committed, 1280x720, Eevee).
 
 | Script | Outputs in `out/` | Committed preview | Pivot | Anchors |
 |---|---|---|---|---|
-| `make_bottle.py` (v5) | `bottle_t1..3.fbx`, `bottles.blend`, `bottles.log` | `preview-bottles-v5.png` | base | `MistAnchor`, `attach` (neck) |
-| `make_bowl.py` (v2) | `bowl_t1..3.fbx`, `bowls.blend`, `bowls.log` | `preview-bowls-v2.png` | base | `attach` (rim, +X) |
-| `make_plants.py` (v6) | `plant_t1_s1/s2`, `plant_t1_s3_a/b/c`, `plant_t1_flat_a/b/c`, `plant_t2_a..e`, `plant_t2_picked`, `plant_t3_a..e`, `plant_t3_picked` (+ compatibility `plant_t1_s3`, `plant_t1`, `plant_t1_flat`, `plant_t2`, `plant_t3`), `plants.blend`, `plants.log` | `preview-plants-v6.png` | ground (t1: patch centre on the bark) | `PickAnchor`, `EmberAnchor` (t3) |
-| `make_ingredients.py` (v1) | `ingredient_t1..3.fbx`, `ingredients.blend`, `ingredients.log` | `preview-ingredients-v1.png` | base centre (lying as dropped) | `attach` (bounding-box centre) |
-| `make_goggles.py` (v4, round L fit) | `goggles_t1..3.fbx`, `goggles.blend`, `goggles.log` | `preview-goggles-v4.png` | helmet joint `Helmet_attach` | `attach` (joint origin) |
+| `make_bottle.py` (v6) | `bottle_t1..3.fbx`, `bottles.blend`, `bottles.log` | `preview-bottles-v6.png` | base | `MistAnchor`, `attach` (neck) |
+| `make_bowl.py` (v3) | `bowl_t1..3.fbx`, `bowls.blend`, `bowls.log` | `preview-bowls-v3.png` | base | `attach` (rim, +X) |
+| `make_plants.py` (v7) | `plant_t1_s1/s2`, `plant_t1_s3_a/b/c`, `plant_t1_flat_a/b/c`, `plant_t2_a..e`, `plant_t2_picked`, `plant_t3_a..e`, `plant_t3_picked` (+ compatibility `plant_t1_s3`, `plant_t1`, `plant_t1_flat`, `plant_t2`, `plant_t3`), `plants.blend`, `plants.log` | `preview-plants-v7.png` | ground (t1: patch centre on the bark) | `PickAnchor`, `EmberAnchor` (t3) |
+| `make_ingredients.py` (v2) | `ingredient_t1..3.fbx`, `ingredients.blend`, `ingredients.log` | `preview-ingredients-v2.png` | base centre (lying as dropped) | `attach` (bounding-box centre) |
+| `make_goggles.py` (v5, round L fit) | `goggles_t1..3.fbx`, `goggles.blend`, `goggles.log` | `preview-goggles-v5.png` | helmet joint `Helmet_attach` | `attach` (joint origin) |
 
 ## Shared conventions (`common.py`)
 
@@ -31,130 +31,67 @@ a `.blend` and a `<name>.log` with tri counts. The preview is also copied next t
 
 ## Tri counts
 
-| Tier | Bottle (incl. 80-tri mist mesh) | Bowl | Plant | Goggles |
+| Tier | Bottle (incl. 8-tri mist mesh) | Bowl | Plant | Goggles |
 |---|---|---|---|---|
-| 1 | 370 | 297 | 1284 (stages 114 / 546 / 1284; variants see below) | 684 |
-| 2 | 448 | 488 | 484 (variants 316-624, see below) | 1346 |
-| 3 | 560 | 488 | 1196 (variants 567-1292, see below) | 1216 |
+| 1 | 995 | 518 | 108 (stages 12 / 60 / 108) | 724 |
+| 2 | 539 | 462 | 599 (variants 431-739) | 1318 |
+| 3 | 1021 | 518 | 1022 (variants 642-1070) | 1022 |
 
-# Veil-mead flasks (v5): finished meads
+# Pixel textures (0.5.0 look)
 
-Each FBX holds the flask, a `mist_tN` inner mesh, an empty `MistAnchor` at the mist centre (for the Unity particle
-system) and an empty `attach` at the neck (grip point). Principled Volume does not export to FBX; in Unity the mist
-mesh needs its own material or particles. Labels face Blender -Y.
+`textures.py` paints every texture procedurally (numpy, deterministic per name): posterised colour ramps, tileable noise, wood
+grain, twine, stitches, runes, glowing cracks. A script registers one with `common.texture(<material>, paint(...), density)`;
+it is written to `out/textures/<material>.png` (`<material>_e.png` = emission map), `make models` copies it to
+`Assets/Textures/`, and `AssetSetup` assigns it to the material of the same name (point filter, uncompressed, white `_Color`).
 
-| Tier | Name | Height | Look |
-|---|---|---|---|
-| 1 | Faint Veil | 0.16 m | squat moss-green flask, tan cork, 2 twine rings |
-| 2 | Deep Veil | 0.22 m | steel-blue, iron neck band, iron-capped cork, dark leather label band with a raised bone-white Hagalaz rune |
-| 3 | Shadow Veil | 0.26 m | 8-panel violet cut-glass decanter (triangle facets on the lower bevel and shoulder) on a slim silver goblet foot, silver plaque with a dark Ansuz rune, silver neck band, stopper and dark crystal |
+- Texel size: about 12 mm in game for bottles and bowls (a vanilla item stand shows about 20 texels across), 4 mm for the goggles.
+- UVs: `lathe`, `tube`, `ribbon`, `ring` and `bridge` lay them along the shape; other faces are projected with the material's density.
+- `Builder.finish(name, smooth=angle)` shades edges flatter than `angle` smooth. Without it a mesh stays flat shaded.
+- Shine is painted: metallic stays 0, because metal turned flat white or black in the game's light.
+- Without a display or GPU: `IP_RENDER=CYCLES IP_SAMPLES=24 blender -b --python ...` renders the preview on the CPU. The bottle,
+  bowl and goggles files of 0.5.0 were built with Blender 4.0; the scripts also keep to the API of 5.2.
 
-Knobs at the top of `make_bottle.py`:
-1. `TIERS[...]`: `profile_points` (radius, height[, twist]) and `parts` per material in metres; `segs`, `rot`,
-   `jitter`, `attach_z`, `label` (`band`: `cols`, `z0`, `z1`; `plaque`: `width`, `thick`; both: `rune`, `rune_size`,
-   `rune_mat`); `SEED`.
-2. Runes: `RUNES` (strokes in a -1..1 box), `RUNE_WIDTH`, `RUNE_HEIGHT`, `LABEL_OFFSET`.
-3. Mist: `MIST_FILL`, `MIST_INSET`, `MIST_DENSITY`, `MIST_ANISOTROPY`, per-tier `mist_emit`.
-4. Colours: per-tier `glass`, the `MATS` table, `GLASS_ALPHA`, `GLASS_ROUGH`, `BASE_DARKEN`.
+# Veil-mead flasks (v6): finished meads
 
-# Mead bases (v2): unfermented
-
-A shallow turned wooden bowl in the manner of the vanilla mead bases, 0.14 m across and 0.062 m to the rim, about
-70 % full of a murky opaque brew in the tier hue (no mist, no glow). The brew surface shows 2-3 thin spiral swirl
-ribbons in a lighter tint of the brew (like stirred cream), lifted 0.8 mm, and a faint concentric ripple ring. No
-spoon, stick or floating bits. Outer faces alternate two wood shades per column (grain), the inside is darker
-(stained). Pivot at the base centre, `attach` on the rim at +X.
-
-| Tier | Look |
-|---|---|
-| 1 | rough 9-sided bowl with per-vertex unevenness, pale wood, moss-green brew, 2 swirls |
-| 2 | smoother 12-sided bowl with a carved dark bead ring under the rim, steel-blue brew, 3 swirls |
-| 3 | dark wood 12-sided bowl with a silver rim band, dark violet brew, 3 swirls |
-
-Knobs at the top of `make_bowl.py`: `FILL`, `LIQUID_SINK`, `SWIRL_W` (start/end width), `SWIRL_H`, `SWIRL_SEGS`,
-`SWIRL_TURN`, `RIPPLE_R`, `RIPPLE_W`, `RIPPLE_SEGS`, `SEED`, the `MATS` table (`bowl_swirl_tN`, `bowl_ripple_tN` are
-the tints), and per tier `segs`, `rot`, `vjitter` (unevenness), `grain` (share of dark columns), `profile` with
-`rim`/`inner` indices, `carve` (band range), `silver` (rim band profile), `swirls`, `attach_side`.
-
-# Ingredient plants (v6)
-
-Outputs (all in `out/`): lichen `plant_t1_s1.fbx`, `plant_t1_s2.fbx`, `plant_t1_s3_a/b/c.fbx`, `plant_t1_flat_a/b/c.fbx`;
-Baldr's Tear `plant_t2_a..e.fbx`, `plant_t2_picked.fbx`; Helfern `plant_t3_a..e.fbx`, `plant_t3_picked.fbx`; plus the
-compatibility files `plant_t1_s3.fbx`, `plant_t1.fbx`, `plant_t1_flat.fbx`, `plant_t2.fbx`, `plant_t3.fbx`, which are
-variant a exported again under the earlier file and object names (`plant_t2` follows the v6 blossom angle of `plant_t2_a`). Also `preview-plants.png`,
-`plants.blend`, `plants.log`. The preview is copied to `tools/blender/preview-plants-v6.png` (1280x1340, one row per
-plant, rendered by `common.render_panels`): lichen s1, s2, s3a, s3b, s3c on five 0.5 m trunks (2 m ruler in 0.5 m
-bands); Baldr's Tear a, b, c, d, e, picked (turned so the blossoms face 30 degrees off the view axis); Helfern a, b, c, d,
-e, picked (0.5 m rulers in 0.1 m bands).
-Each FBX is one mesh with named materials plus an empty `PickAnchor`; the fern variants a-e also have `EmberAnchor`
-(the picked fern does not). Leaves and cards are single-sided except the lichen beards (two opposite faces); use a
-double-sided (cull off) shader in Unity.
-
-Variants come from the `VARIANTS` table: per plant, variant -> (seed offset added to that plant's seed, overrides).
-Variant a is the reference model. Picked states use the base knobs and the plant's own seed.
-
-| File | Look | Tris |
+| Tier | Height | Look |
 |---|---|---|
-| `plant_t1_s1` | lichen sprout (variant a skeleton) | 114 |
-| `plant_t1_s2` | lichen half-grown | 546 |
-| `plant_t1_s3_a` / `plant_t1_flat_a` | full patch, scale 1.0, density 1.0 | 1284 |
-| `plant_t1_s3_b` / `plant_t1_flat_b` | other runner layout (seed +101), scale 0.85, leaf density +15 % | 1082 |
-| `plant_t1_s3_c` / `plant_t1_flat_c` | other runner layout (seed +202), scale 1.15, leaf density -15 % | 1270 |
-| `plant_t2_a` | Baldr's Tear, nodding blossom (60 degrees below the horizontal) | 484 |
-| `plant_t2_b` | 1.15x taller, wide-open half-open bell (30 degrees), less arched stem, 2 berries, flatter leaves, wider lower mound | 464 |
-| `plant_t2_c` | 0.85x, nearly upright blossom (10 degrees) on an almost straight stem, a second closed bud stem, 4 berries, steeper leaves, smaller higher mound | 624 |
-| `plant_t2_d` | 1.05x, two open blossoms (45 and 20 degrees; the second on a shorter stem turned round), no bud stems, 6 leaves | 563 |
-| `plant_t2_e` | 0.9x, only a closed bud (55 degrees) with the glowing tear on a thread, no bud stems, 2 berries, higher mound | 316 |
-| `plant_t2_picked` | snow mound, leaves and a 0.13 m cut stem stub; no blossom, buds or berries | 126 |
-| `plant_t3_a` | Helfern as before | 1196 |
-| `plant_t3_b` | wider and lower (1.2x spread, 0.9x height), 7 outer and 3 inner fronds, 6 embers, 7 basalt columns | 1292 |
-| `plant_t3_c` | 1.15x, 5 outer fronds, larger and taller fiddleheads, 5 basalt columns | 1081 |
-| `plant_t3_d` | young: 0.6x, 3 steeper fronds, no inner layer, no spores or embers, cold heart (`helfern_heart_cold`, no emission), 5 columns | 567 |
-| `plant_t3_e` | old: 1.1x spread, 8 long drooping fronds with ash-grey charred tips (`helfern_frond_char`, last 40 % of each frond), no inner layer or fiddleheads, 7 embers, larger strong heart (`helfern_heart_strong`, emission 5), 7 columns | 1144 |
-| `plant_t3_picked` | basalt base, root crown and roots, dim heart (`helfern_heart_dim`), 2 short young fronds | 334 |
+| 1 Faint Veil | 0.156 m | dumpy hand-blown green flask in a twine sling, cork |
+| 2 Deep Veil | 0.213 m | blue-glazed stoneware jug over raw clay, iron collar, stitched leather strap with a branded Hagalaz rune |
+| 3 Shadow Veil | 0.246 m | dark violet flask in a cage of tarnished silver, rune belt (Ansuz in front), silver stopper |
 
-Tier 1 convention (all stages and the flat variant): the pivot is the patch centre on the bark, +Y up, and the patch's
-outward normal is Unity +Z (Blender -Y). The curved files fit a trunk of 0.5 m diameter whose axis is 0.25 m behind the
-pivot (Unity -Z); `plant_t1_flat` is the full stage on a plane (plank, wall, cultivation). Everything sits 2.5 mm off
-the surface. `PickAnchor` is at the patch centre, 1 cm out. Nothing else is on the trunk (no stubs, collar or stone).
+`mist_tN` is an 8-triangle mesh whose material colour tints the cork wisp (`ModelPrefabs.AddMist`); its renderer is disabled.
+Knobs: `TIERS` (glass profile, `segs`, `wobble`, `attach_z`), `tier1`/`tier2`/`tier3` (bindings), the colour ramps, `SMOOTH`, `DENSITY`.
 
-Tier 1 growth: one skeleton of 10 main runners radiating from the centre (in growth order) with 2 branches each is
-generated once. Stage s keeps the first `stage_runners[s]` runners with their branches, cut at `stage_reach[s]` of their
-length; leaves at the growth front are smaller and beards appear a little behind it. Each stage therefore contains
-the previous one and grows outward from the same centre, so swapping the model in place reads as growth. Leaf clusters
-overlap into a continuous mat in the centre (up to 4 leaves per node plus a 14-leaf rosette at the germination point)
-and thin out to single leaves on the runner tips, so the silhouette is irregular and the edges sparse: neighbouring
-patches about 0.3 m apart overlap naturally.
+# Mead bases (v3): unfermented
 
-| Stage | File | Runners | Reach | Tris |
-|---|---|---|---|---|
-| 1 sprout | `plant_t1_s1.fbx` | 2 | 38 % | 114 |
-| 2 half-grown | `plant_t1_s2.fbx` | 7 | 68 % | 546 |
-| 3 full (harvestable) | `plant_t1_s3.fbx` = `plant_t1.fbx`, `plant_t1_flat.fbx` | 10 | 100 % | 1284 |
+One profile for all tiers, `wobble` and `z_jitter` make it more or less rough. Tier 1 pale wood with twine, tier 2 with a stitched
+leather binding, tier 3 bog oak with a silver rune rim. Brew, swirl and foam are one painted disc texture. `attach` on the rim at +X.
 
-| Tier | Name | Biome | Size | Look | Tris |
-|---|---|---|---|---|---|
-| 1 | Huldra's Hair (Huldrelokk) | Black Forest | 0.34 x 0.40 m patch (full stage) | rare dense creeping lichen on fir/pine bark like Ashvine on walls: thin runners radiating from a centre and branching, leaf clusters in two grey-green shades with paler tips forming a mat in the centre, many short double-sided hanging beard tufts, 6 faint cold tip glints; 3 growth stages | 114 / 546 / 1284 |
-| 2 | Baldr's Tear (Baldrsgrat) | Mountains | 0.44 m | unchanged: nodding white snowdrop-like bell with a glowing blue cup and teardrop, closed bud, frosted leaves, 3 white mistletoe berries, snow mound | 484 |
-| 3 | Hel's Ember Fern (Helfern) | Ashlands | 0.43 m (0.75 m across) | 6 large charcoal fronds arching out (80 to 12 deg) and 4 smaller steeper inner fronds, sawtooth leaflets shrinking toward the tips, glowing ember spore capsules under the outer leaflets, two red-brown fiddleheads curling in the centre, glowing heart in a charred root crown, gnarled roots crawling over hex basalt columns into lava-glow cracks, a few ember dots | 1196 |
+# Ingredient plants (v7)
 
-Knobs at the top of `make_plants.py`:
-1. `MATS`: colour, roughness, metallic, emission per material (`huldra_*`, `baldr_*`, `helfern_*`).
-2. `T1`: `trunk_r`, `surface_off`, `pick_off`; skeleton `headings` (growth order), `reach_up`, `reach_side`,
-   `reach_down`, `step`, `branches_per_runner`, `runner_w`, `ridge_until` (raised runners near the centre);
-   `node_step`, `leaves_min`, `leaves_max`, `rosette`, `leaf_len`, `leaf_w`, `mature_dist`; beards `beard_zmax`,
-   `beard_p`, `beard_strands`, `beard_len`, `beard_w`, `beard_delay`, `glints`; stages `stage_runners`, `stage_reach`.
-3. `T2`: mound size, `stem_h`, `nod` (how far the stem arches over), `bell_droop` (blossom angle: degrees the mouth
-   axis points below the horizontal), `blossoms` (1 or 2; the second uses `bell_droop2`, `blossom2_h`), `bud_only`
-   (closed bud with the tear instead of an open bell), bell length/radius/petals, `bell_open`, bud stem, `bud_stems`, leaves, `leaf_rise`, berries, `cut_h` (picked stub), `scale` (horizontal, vertical).
-4. `T3`: `columns`, `crack_r`, `crown_z`, `roots`, `root_len`, `heart_r`, `heart_z`, `ember_anchor_dz` (EmberAnchor
-   height above the heart), `stem_r`, `leaflet_droop`, `teeth_min` (no saw teeth on shorter leaflets), `outer` and
-   `inner` frond layers (`n`, `phase`, `len`, `angle` start/end elevation, `segs`, `leaflets`, `leaflet_len`, `fwd`,
-   `start_r`), `spore_leaflets`, `spore_r`, `crozier_h`, `crozier_az`, `crozier_r`, `crozier_turns`, `crozier_w`,
-   `embers`, `heart_mat` (heart material), `char_from` (charred leaflets from this fraction of the frond on, `None` =
-   none), `young` (the two fronds of the picked state), `scale` (horizontal, vertical). `SEED` for all.
-5. `VARIANTS`: seed offsets and overrides per variant (lichen: `scale`, `density`; others: any knob, nested dicts merge).
-Preview-only placement (`X1`, `DX1`, `Y2`, `DX2`, `Y3`, `DX3`, `PATCH_Z`, `on_trunk`), cameras and lights near the end.
+Foliage is made of cut-out cards, like vanilla bushes and ferns: a few quads, the leaf shape sits in the alpha channel of the
+texture (`textures.lichen`, `beard`, `leaf`, `frond`). `AssetSetup` keeps the alpha, preserves its coverage in the mip levels and
+switches culling off, so one quad is visible from both sides. Material names with strand, leaf, petal or frond get
+`Custom/Vegetation` (wind). Glowing parts stay solid meshes on `Custom/Creature`, because their emission is verified there. `Custom/Vegetation` also declares `_EmissiveTex`/`_EmissionColor` (Jötunn shader list, 2026-12-22), untested here.
+
+| Tier | Name | Look |
+|---|---|---|
+| 1 | Huldra's Hair (Huldrelokk) | pale ragged lichen rosettes on the bark with long hanging beards; 3 growth stages, variants a-c, flat versions |
+| 2 | Baldr's Tear (Baldrsgrat) | nodding white-blue bell with the glowing tear, a crown of frosted folded leaves, berries, snow mound |
+| 3 | Hel's Ember Fern (Helfern) | charred rust-edged fronds (e: ash-grey burnt tips), ember capsules below them, fiddleheads, heart, basalt over lava |
+
+Files, anchors, pivots and variants are the same as before: `plant_t1_s1/s2`, `plant_t1_s3_a/b/c`, `plant_t1_flat_a/b/c`,
+`plant_t2_a..e`, `plant_t2_picked`, `plant_t3_a..e`, `plant_t3_picked`, and the compatibility copies of variant a (`plant_t1`,
+`plant_t1_s3`, `plant_t1_flat`, `plant_t2`, `plant_t3`). Tier 1: pivot = patch centre on the bark, outward normal = Unity +Z, trunk
+radius 0.25 m. The growth stages are cut from one skeleton, so each contains the previous one.
+
+Knobs: `T1` (`spacing`, `card`, `tuft_p`, `beard_*`, `stage_*`), `T2`, `T3` (`frond_w`, `frond_droop`, `spores`, `frond_mat`), `VARIANTS`,
+the colour ramps and `DENSITY`.
+
+# Ingredient items (v2)
+
+Same textures and ramps as the plants at a finer density (`DENSITY` 550, shown at x8): a lock of beard lichen tied with twine, one bell
+blossom with a leaf and berries, a sprig of charred fern with three ember capsules.
 
 # Ingredient items (v1): harvested pickups
 
@@ -176,7 +113,7 @@ Knobs at the top of `make_ingredients.py`: `SEED`, `MATS`, `T1` (`strands`, `len
 # Veil goggles (v4): fitted to the vanilla head
 
 Outputs `goggles_t1/t2/t3.fbx`, `preview-goggles.png`, `goggles.blend`, `goggles.log`; the preview is copied to
-`tools/blender/preview-goggles-v4.png`: the three goggles on the exported player head (grey), front row and 3/4 row.
+`tools/blender/preview-goggles-v5.png`: the three goggles on the exported player head (grey), front row and 3/4 row.
 Pivot = the vanilla helmet joint `Helmet_attach` (under the Head bone), so the vanilla attach places them on the head;
 each FBX has an `attach` empty at that origin. Blender frame: the wearer faces -Y, right eye at -X, Z up.
 
@@ -232,7 +169,7 @@ Measured (joint space, Blender axes, metres; `goggles.log` prints them on every 
 
 Knobs at the top of `make_goggles.py`:
 1. Fit: `REF_ALIGN`, `EYE`, `RAISE_12`, `RIM_GAP`, `TILT_MAX`, `STRAP_OFF`, `STRAP_Z`, `MASK_CLEAR` (and `head_fit.json`).
-2. `MATS`: colour, roughness, metallic, emission, alpha (`bronze`, `amber_lens`, `silver`, `crystal_lens`, `flametal`, `obsidian_lens`, `ember_rim`, `rune_inlay` ...).
+2. `MATS`: colour, roughness, metallic, emission, alpha (`bronze`, `amber_glass`, `silver`, `crystal_glass`, `flametal`, `obsidian_lens`, `ember_rim`, `rune_inlay` ...).
 3. `T1`: rim segments/radii/depth/`jitter`, strap size, `lens_r`, `lens_dome`, `lens_back`, `clamps` (angles), `buckle_at` (strap point). `T2`: the same plus `bezel_r`, `fur_tufts`, `fur_len`.
    `T3`: `mask_span` (degrees round the head), `mask_z` (relative to the eyes), thickness, `lens_r`, strap, `plates` (degrees back from each
    mask edge), `plate_len`, `rivets`, `rune_z`, `rune_h`, `crest_w`, `crest_h`.

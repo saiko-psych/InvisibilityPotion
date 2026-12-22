@@ -354,9 +354,9 @@ namespace InvisibilityPotion.Dev
             Row("Colour G", ref s.G, 0f, 1f, 0.05f, def.G, saved.G);
             Row("Colour B", ref s.B, 0f, 1f, 0.05f, def.B, saved.B);
             Row("Emission (glow)", ref s.Emission, 0f, 1f, 0.05f, def.Emission, saved.Emission);
-            Row("Spread X", ref s.SpreadX, 0.05f, 3f, 0.05f, def.SpreadX, saved.SpreadX);
-            Row("Spread Y", ref s.SpreadY, 0.05f, 3f, 0.05f, def.SpreadY, saved.SpreadY);
-            Row("Spread Z", ref s.SpreadZ, 0.05f, 3f, 0.05f, def.SpreadZ, saved.SpreadZ);
+            Row("Spread X", ref s.SpreadX, 0.05f, 6f, 0.05f, def.SpreadX, saved.SpreadX);
+            Row("Spread Y", ref s.SpreadY, 0.05f, 6f, 0.05f, def.SpreadY, saved.SpreadY);
+            Row("Spread Z", ref s.SpreadZ, 0.05f, 6f, 0.05f, def.SpreadZ, saved.SpreadZ);
             Row("Drift m/s", ref s.Drift, -0.5f, 0.5f, 0.01f, def.Drift, saved.Drift);
             DrawFogMaterial(s);
             var inner = s.EmitterMode == FogEmitterMode.Mesh ? $"mesh ~{s.LiveParticlesMesh:0}" : $"~{s.LiveParticlesInner:0} per bone emitter";
@@ -375,7 +375,9 @@ namespace InvisibilityPotion.Dev
             var solo = GUILayout.Toggle(FogVeil.SoloOuter, "Solo outer (inner and ground off; not saved, all tiers)", GUILayout.Height(22f));
             if (solo != FogVeil.SoloOuter) { FogVeil.SoloOuter = solo; MarkDirty(); }
             Row("Radius m", ref s.OuterRadius, 0.1f, 14f, 0.1f, def.OuterRadius, saved.OuterRadius);
-            if (s.OuterShape == FogOuterShape.Volume)
+            if (s.OuterIsBanks)
+                Row("Alpha in your own view (x)", ref s.OuterSelfAlpha, 0f, 1f, 0.05f, def.OuterSelfAlpha, saved.OuterSelfAlpha);
+            if (s.OuterShape != FogOuterShape.Ring)
                 Row("Height sigma m (ground-heavy)", ref s.OuterHeightSigma, FogVolumeShape.HeightFloor, 3f, 0.05f, def.OuterHeightSigma, saved.OuterHeightSigma);
             else
                 Row("Band height (x radius)", ref s.OuterSpreadY, 0.01f, 1f, 0.01f, def.OuterSpreadY, saved.OuterSpreadY);
@@ -384,7 +386,7 @@ namespace InvisibilityPotion.Dev
             Row("Alpha", ref s.OuterAlpha, 0f, 1f, 0.005f, def.OuterAlpha, saved.OuterAlpha);
             Row("Rate /s per anchor", ref s.OuterRate, 0f, 40f, 1f, def.OuterRate, saved.OuterRate);
             Row("Rate /m walked (trail only)", ref s.OuterRateDistance, 0f, 10f, 0.5f, def.OuterRateDistance, saved.OuterRateDistance);
-            Row("Burst at start (volume)", ref s.OuterBurst, 0f, 150f, 1f, def.OuterBurst, saved.OuterBurst);
+            Row("Burst at start (volume; banks: 0 = none, else the whole field)", ref s.OuterBurst, 0f, 150f, 1f, def.OuterBurst, saved.OuterBurst);
             Row("Size m", ref s.OuterSize, 0.1f, 9f, 0.1f, def.OuterSize, saved.OuterSize);
             Row("Lifetime s", ref s.OuterLifetime, 0.2f, 20f, 0.25f, def.OuterLifetime, saved.OuterLifetime);
             var anchorsChanged = s.Get("OuterAnchors") != saved.Get("OuterAnchors");
@@ -429,7 +431,7 @@ namespace InvisibilityPotion.Dev
         {
             DrawModes(tier);
             Row("Distortion", ref s.DistortionStrength, 0f, 0.5f, 0.01f, def.DistortionStrength, saved.DistortionStrength);
-            Row("Distortion alpha (body opacity)", ref s.DA, 0f, 1f, 0.01f, def.DA, saved.DA);
+            Row("Distortion alpha (not for Haze)", ref s.DA, 0f, 1f, 0.01f, def.DA, saved.DA);
             DrawWave(s, saved);
 
             GUILayout.Label("Shadow / Spirit (all tiers)", _bold);

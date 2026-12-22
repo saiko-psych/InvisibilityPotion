@@ -41,7 +41,7 @@ The file is `BepInEx/config/saikopsych.InvisibilityPotion.cfg`, created on first
 | CarryWeightMultiplier | Max carry weight while active (1 = no penalty) |
 | Cooldown | Shared Veil Cooldown in seconds after drinking this tier; 0 = off |
 | Recipe | Mead base recipe at the Mead Ketill |
-| BodyVeilMode | How your body is drawn: Off, Cutoff, Hide, Tint, Ghost, Distortion, Shadow, Spirit (case-sensitive) |
+| BodyVeilMode | How your body is drawn: Off, Cutoff, Hide, Tint, Ghost, Distortion, Shadow, Spirit, Haze (case-sensitive; Haze, since 0.5.0, is the default of tier II and III) |
 
 ## [Plants]
 
@@ -78,10 +78,10 @@ Format: `Item:Amount,Item:Amount` using prefab names, for example `Honey:10,This
 
 ## [Fog], [Fog.Tier1-3], [Veil] (look)
 
-Purely visual, client-side. The first entry of `[Fog]` explains the fog layers in the file. Per tier you can change: the body cloud (`Enabled`, `Rate`, `Size`, `Lifetime`, `Alpha`), the wide fog around you (`OuterEnabled`, `OuterRadius`, `OuterAlpha`, `OuterRate`, `OuterSize`, `OuterLifetime`, `OuterHeightSigma`), the ground fog (`GroundEnabled`, `GroundAlpha`, `GroundRadius`, `GroundLifetime`), the colour (`Color` as r,g,b, `DynamicColor` to follow weather and night) and the glow (`Emission`). `[Veil]` holds the colours of the body modes (`GhostColor`, `ShadowColor`, `SpiritColor`, ...). Every key has a description in the file.
+Purely visual, client-side. The first entry of `[Fog]` explains the fog layers in the file. Per tier you can change: the body cloud (`Enabled`, `Rate`, `Size`, `Lifetime`, `Alpha`), the wide fog around you (`OuterEnabled`, `OuterRadius`, `OuterAlpha`, `OuterRate`, `OuterSize`, `OuterLifetime`, `OuterHeightSigma`; `OuterShape`: `Banks` = separate fog banks, `Volume` = one cloud around you, `Ring`; `OuterSelfAlpha`: how visible your own banks are to yourself), the ground fog (`GroundEnabled`, `GroundAlpha`, `GroundRadius`, `GroundLifetime`), the colour (`Color` as r,g,b, `DynamicColor` to follow weather and night) and the glow (`Emission`). `[Veil] EndWarning` (since 0.5.0, on by default) makes your own veil flicker in its last 10 seconds; only you see it. `[Veil]` also holds the colours of the body modes (`GhostColor`, `ShadowColor`, `SpiritColor`, ...). Every key has a description in the file.
 
 ## Migration of defaults
 
 When a new version changes a default, values still at the **old default** move to the new one once. Values you changed are kept. The "revision" keys (`GameplayDefaultsRevision`, `PlantDefaultsRevision`, `[Fog] LookDefaultsRevision`) record which version of the defaults your file has. Do not edit them.
 
-The **look** migration is stronger: when the fog defaults get a new revision, the `[Fog.Tier1]` and `[Fog.Tier2]` sections are reset **completely**, including values you tuned. Tier III is not touched. Each replaced value is written to `BepInEx/LogOutput.log` ("Config migration: ... is reset"), so you can copy your values back. To keep a custom look, note it down before updating.
+The **look** migration is stronger: when the fog defaults get a new revision, the `[Fog.Tier1]`, `[Fog.Tier2]` and (since 0.5.0) `[Fog.Tier3]` sections are reset **completely**, including values you tuned. Each replaced value is written to `BepInEx/LogOutput.log` ("Config migration: ... is reset"), so you can copy your values back. To keep a custom look, note it down before updating.

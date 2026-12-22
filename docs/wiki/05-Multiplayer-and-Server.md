@@ -2,7 +2,7 @@
 
 ## Who needs the mod
 
-InvisibilityPotion is set to **EveryoneMustHaveMod**. The server and every client need it, with the same major.minor version (0.4.x with 0.4.y works, 0.3 with 0.4 is refused). A vanilla client cannot join a server running the mod, and a client with the mod cannot join a server without it.
+InvisibilityPotion is set to **EveryoneMustHaveMod**. The server and every client need it, with the same major.minor version (0.5.x with 0.5.y works, 0.4 with 0.5 is refused). A vanilla client cannot join a server running the mod, and a client with the mod cannot join a server without it.
 
 ## Jötunn version rule
 
@@ -15,7 +15,7 @@ Server and clients need the **same Jötunn version down to the patch number**. T
 3. Put `Jotunn.dll` (2.30.0) into `BepInEx/plugins/Jotunn/` and `InvisibilityPotion.dll` into `BepInEx/plugins/InvisibilityPotion/`.
 4. Start the server with BepInEx's start script instead of the plain one. Copy the script first and put your own arguments (`-name`, `-port`, `-world`, `-password`, ...) into the copy, because BepInExPack updates replace the original. Run it from the server folder.
 5. If you use systemd: point `ExecStart` at the copied script, set `WorkingDirectory` to the server folder and use `KillSignal=SIGINT` so the world is saved on stop.
-6. Check `BepInEx/LogOutput.log` for `Loading [Jotunn 2.30.0]`, `Loading [InvisibilityPotion 0.4.x]` and `Patch health: 23 targets patched, 0 missing`.
+6. Check `BepInEx/LogOutput.log` for `Loading [Jotunn 2.30.0]`, `Loading [InvisibilityPotion 0.5.x]` and `Patch health: 23 targets patched, 0 missing`.
 
 No `LogOutput.log` means BepInEx did not load: wrong start script or wrong working directory.
 
