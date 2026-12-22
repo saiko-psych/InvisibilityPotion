@@ -77,11 +77,12 @@ public class FogSettingsTests
         Assert.Equal(FogTrailMode.Trail, t1.OuterTrailMode);
         Assert.Equal(FogEmitterMode.Bones, t1.EmitterMode);
         Assert.Equal(0f, t1.MeshRate);
-        Assert.Equal(7f, t1.Rate, 5);
-        Assert.Equal(1.1f, t1.Size, 5);
+        Assert.Equal("wisp", t1.FogMaterial);   // 0.5.0: torn wisps, fewer but denser each
+        Assert.Equal(1.9f, t1.Rate, 5);
+        Assert.Equal(0.9f, t1.Size, 5);
         Assert.Equal(2.4f, t1.Lifetime, 5);
-        Assert.Equal(0.12f, t1.Alpha, 5);   // round S (was 0.16)
-        Assert.Equal(0.6f, t1.SpreadY, 5);
+        Assert.Equal(0.5f, t1.Alpha, 5);   // per wisp; the torn texture is mostly empty (soft puffs: 0.12)
+        Assert.Equal(1.5f, t1.SpreadY, 5);
         Assert.Equal(0.03f, t1.Speed, 5);
         Assert.Equal(0.03f, t1.Drift, 5);
         Assert.False(t1.Trail);
@@ -98,7 +99,7 @@ public class FogSettingsTests
         Assert.Equal(0.15f, t1.GroundHeight, 5);
         Assert.Equal(0.05f, t1.GroundDrift, 5);
         Assert.All(t1.Anchors, a => Assert.True(a.Enabled));
-        Assert.Equal("0.55,0.57,0.6", t1.Get("Color"));   // round M: mid grey, darker than the sky (haze, never light)
+        Assert.Equal("0.42,0.44,0.46", t1.Get("Color"));   // round M: mid grey, darker than the sky (haze, never light)
         Assert.False(t1.DynamicColor);
         Assert.Equal(0f, t1.Emission);   // round I: matte fog, no self-illumination
         Assert.Equal(0.04f, t1.DistortionStrength, 5);
@@ -110,16 +111,16 @@ public class FogSettingsTests
         Assert.Equal(FogEmitterMode.Bones, t2.EmitterMode);
         Assert.All(t2.Anchors, a => Assert.True(a.Enabled));
         // Round L: a denser enveloping inner cloud, Emission 0 (matte).
-        Assert.Equal(9f, t2.Rate, 5);
-        Assert.Equal(1.2f, t2.Size, 5);
+        Assert.Equal(2.8f, t2.Rate, 5);
+        Assert.Equal(1f, t2.Size, 5);
         Assert.Equal(2.6f, t2.Lifetime, 5);
         Assert.Equal(0.05f, t2.Speed, 5);
-        Assert.Equal(0.14f, t2.Alpha, 5);   // round S: the body silhouette stays visible (was 0.22)
-        Assert.Equal(1.125f, t2.SpreadX, 5);
-        Assert.Equal(0.6f, t2.SpreadY, 5);
-        Assert.Equal(1.025f, t2.SpreadZ, 5);
+        Assert.Equal(0.55f, t2.Alpha, 5);   // 0.5.0: per wisp
+        Assert.Equal(4f, t2.SpreadX, 5);
+        Assert.Equal(1.5f, t2.SpreadY, 5);
+        Assert.Equal(4f, t2.SpreadZ, 5);
         Assert.Equal(-0.066f, t2.Drift, 5);
-        Assert.Equal("0.55,0.57,0.6", t2.Get("Color"));
+        Assert.Equal("0.42,0.44,0.46", t2.Get("Color"));
         Assert.False(t2.DynamicColor);
         Assert.Equal(0f, t2.Emission);
         Assert.True(t2.OuterEnabled);
@@ -570,7 +571,7 @@ public class FogSettingsTests
     public void NewLookKeys_DefaultsAndRoundTrip()
     {
         var s = FogSettings.Defaults(2);
-        Assert.Equal("soft", s.Get("FogMaterial"));
+        Assert.Equal("wisp", s.Get("FogMaterial"));
         Assert.Equal("Bones", s.Get("FogEmitterMode"));
         Assert.Equal("-1", s.Get("DistortionWave"));
         Assert.Equal("0.03", s.Get("MeshOffset"));
@@ -612,7 +613,7 @@ public class FogSettingsTests
         var warnings = new List<string>();
         var parsed = FogSettings.Parse(2, k => k == "FogMaterial" ? "nope" : k == "FogEmitterMode" ? "x" : null, warnings);
         Assert.Equal(2, warnings.Count);
-        Assert.Equal(FogSettings.DefaultFogMaterial, parsed.FogMaterial);
+        Assert.Equal(FogSettings.Defaults(2).FogMaterial, parsed.FogMaterial);
         Assert.Equal(FogEmitterMode.Bones, parsed.EmitterMode);
     }
 
@@ -628,12 +629,12 @@ public class FogSettingsTests
     }
 
     [Fact]
-    public void LookDefaults_Revision14_FullReset()
+    public void LookDefaults_Revision15_FullReset()
     {
-        Assert.Equal(14, LookDefaults.Revision);
+        Assert.Equal(15, LookDefaults.Revision);
         Assert.Equal(LookDefaults.Revision, LookDefaults.FullResetRevision);
-        Assert.True(LookDefaults.ResetsTiers(13));
-        Assert.False(LookDefaults.ResetsTiers(14));
+        Assert.True(LookDefaults.ResetsTiers(14));
+        Assert.False(LookDefaults.ResetsTiers(15));
     }
 
     [Fact]
@@ -1104,12 +1105,12 @@ public class FloatListNonFiniteTests
     }
 
     [Fact]
-    public void SoftFogMaterial_IsTheDefaultOfEveryTier()
+    public void SoftFogMaterial_IsTheGeneralDefault_WispsOnTier1And2()
     {
         Assert.Equal("soft", FogSettings.DefaultFogMaterial);
         Assert.Contains("soft", FogSettings.FogMaterialNames);
         Assert.Equal("soft", FogSettings.NormalizeFogMaterial(" SOFT "));
-        for (var t = 1; t <= 3; t++) Assert.Equal("soft", FogSettings.Defaults(t).FogMaterial);
+        for (var t = 1; t <= 3; t++) Assert.Equal(t == 3 ? "soft" : "wisp", FogSettings.Defaults(t).FogMaterial);
         // soft is a swamp_mist copy with a generated texture: it is not borrowed from another prefab.
         Assert.Equal("swamp_mist", FogSettings.SoftFogBase);
     }
@@ -1224,7 +1225,7 @@ public class FloatListNonFiniteTests
         Assert.Equal(FogSettings.AnchorNames.Length, s.Anchors.Count);
         Assert.All(s.Anchors, a => Assert.True(a.Enabled, a.Name));
         Assert.All(s.Anchors, a => Assert.True(a.Radius >= 0.12f - 1e-5f, $"{a.Name} radius {a.Radius}"));
-        Assert.Equal(0.6f, s.SpreadY, 5);
+        Assert.Equal(1.5f, s.SpreadY, 5);
         Assert.Equal(0f, s.Emission);
         Assert.True(s.GroundEnabled);
     }
@@ -1300,7 +1301,8 @@ public class FloatListNonFiniteTests
         Assert.Equal(24, FogSettings.InnerParticleCap);
         Assert.Equal(200, FogSettings.OuterVolumeParticleCap);   // round T (round R 140)
         Assert.Equal(300, FogSettings.ParticleHardCap);
-        var s = FogSettings.Defaults(2);   // inner 14/s x 2.5 s = 35 wanted
+        var s = FogSettings.Defaults(2);
+        s.Rate = 14f;   // 14/s x 2.6 s = 36 wanted
         Assert.Equal(24, s.InnerMaxParticles);
         s.Rate = 1f; s.Lifetime = 1f;     // small budgets stay below the cap (MaxParticles minimum 8)
         Assert.Equal(FogSettings.MaxParticles(1f, 1f), s.InnerMaxParticles);
@@ -1366,8 +1368,7 @@ public class FloatListNonFiniteTests
         var s = FogSettings.Defaults(tier);
         // Darker than the sky so overlaps read as haze; never white.
         Assert.True(s.R <= 0.6f && s.G <= 0.6f && s.B <= 0.6f);
-        // Round O: alphas halfway between rounds L and M; round S: lighter, the body stays visible through the fog.
-        Assert.InRange(s.Alpha, 0.1f, 0.16f);
+        // The body cloud is wisps since 0.5.0: Wisps_StayLighterThanTheOldCloud checks its opacity.
         // Round P: the wide fog must read by day; tier II stronger than tier I. Round S: never concealing (at most 0.5).
         // Round T: subtle, 0.3 / 0.4.
         Assert.InRange(s.OuterAlpha, 0.3f, 0.5f);
@@ -1375,11 +1376,7 @@ public class FloatListNonFiniteTests
         Assert.True(FogSettings.Defaults(2).OuterAlpha > FogSettings.Defaults(1).OuterAlpha);
         Assert.InRange(s.GroundAlpha, 0.12f, 0.18f);
         Assert.Equal(0f, s.Emission);
-        // Round O: fewer, larger particles per bone.
-        Assert.Equal(tier == 1 ? 7f : 9f, s.Rate, 5);
-        Assert.Equal(tier == 1 ? 1.1f : 1.2f, s.Size, 5);
         Assert.Equal(tier == 1 ? 2.4f : 2.6f, s.Lifetime, 5);
-        Assert.Equal(tier == 1 ? 0.12f : 0.14f, s.Alpha, 5);
         Assert.Equal(tier == 1 ? 0.3f : 0.4f, s.OuterAlpha, 5);
         Assert.Equal(tier == 1 ? 0.14f : 0.16f, s.GroundAlpha, 5);
     }

@@ -107,12 +107,14 @@ namespace InvisibilityPotion.Visuals
     /// Revision 14 (plan 5, round T): a much wider, vanilla-like soft fog patch (Gaussian ground density and alpha, overlap cap):
     /// T1 radius 7, sigma 0.8, size 4.5, lifetime 12, burst 60, alpha 0.3; T2 radius 9, sigma 1.0, size 5.5, lifetime 14, burst
     /// 80, alpha 0.4; full reset.
+    /// Revision 15 (0.5.0): the body cloud of tier I and II is torn wisps (FogMaterial wisp), fewer and denser at the legs, in a
+    /// darker grey, instead of ~220 stacked soft puffs that read as a white glow; full reset.
     /// </summary>
     public static class LookDefaults
     {
-        public const int Revision = 14;
-        /// <summary>Files below this revision get the [Fog.TierN] sections of <see cref="ResetTiers"/> reset to the defaults (round T: 14).</summary>
-        public const int FullResetRevision = 14;
+        public const int Revision = 15;
+        /// <summary>Files below this revision get the [Fog.TierN] sections of <see cref="ResetTiers"/> reset to the defaults (0.5.0: 15).</summary>
+        public const int FullResetRevision = 15;
         /// <summary>First revision whose FogMaterial default is soft.</summary>
         public const int SoftFogRevision = 5;
         /// <summary>First revision whose tier II outer layer is the ring (local space, 2.5 m, turning).</summary>
@@ -328,6 +330,38 @@ namespace InvisibilityPotion.Visuals
         public const string DefaultFogMaterial = "soft";
 
         /// <summary>
+        /// 0.5.0: torn wisps on the body (<see cref="FogWisp"/>), denser at the legs than at the head (<see cref="InnerRateFactor"/>). The
+        /// wide fog and the ground field keep the soft puff: they are meant to be smooth, and the overlap cap is computed for it.
+        /// </summary>
+        public const string WispFogMaterial = "wisp";
+        /// <summary>Wisps: size at death = start size x this, so a wisp spreads while it fades.</summary>
+        public const float WispGrow = 1.3f;
+        /// <summary>Wisps: slow spin, random between -this and +this deg/s.</summary>
+        public const float WispSpinDegPerSecond = 8f;
+
+        public bool Wisps => FogMaterial == WispFogMaterial;
+
+        /// <summary>Material of the wide fog and the ground field: soft when the body has wisps, else the same as the body.</summary>
+        public string WideFogMaterial => Wisps ? DefaultFogMaterial : FogMaterial;
+
+        /// <summary>Factor on Rate for one body anchor: 1 without wisps; with them few at the head, most at the feet (mean about 1).</summary>
+        public float InnerRateFactor(string anchor)
+        {
+            if (!Wisps) return 1f;
+            switch (anchor)
+            {
+                case "Head": return 0.35f;
+                case "Chest": return 0.45f;
+                case "LeftShoulder": case "RightShoulder": return 0.4f;
+                case "LeftHand": case "RightHand": return 0.5f;
+                case "Hips": return 0.9f;
+                case "LeftUpperLeg": case "RightUpperLeg": case "LeftLowerLeg": case "RightLowerLeg": return 1.4f;
+                case "LeftFoot": case "RightFoot": return 1.8f;
+                default: return 1f;
+            }
+        }
+
+        /// <summary>
         /// The vanilla material the "soft" fog material is made from (FogVeil: a copy of swamp_mist, same Custom/LitParticles
         /// shader and lighting properties, with a generated white radial-falloff _MainTex instead of the brownish dust02 and a
         /// flat _NormalTex).
@@ -338,7 +372,7 @@ namespace InvisibilityPotion.Visuals
         /// Selectable fog materials (config names). soft is generated from swamp_mist (see <see cref="SoftFogBase"/>). slowwispysmoke stands for the Ghost's slowwispysmoke_gradient_alphablend;
         /// FogVeil maps each name to the vanilla material and its source prefab.
         /// </summary>
-        public static readonly string[] FogMaterialNames = { "soft", "swamp_mist", "ghost_smoke", "wraith_smoke", "slowwispysmoke" };
+        public static readonly string[] FogMaterialNames = { "soft", WispFogMaterial, "swamp_mist", "ghost_smoke", "wraith_smoke", "slowwispysmoke" };
 
         /// <summary>
         /// Former [Fog.TierN] keys that are no longer bound (round G replaced the relative outer factors by the absolute
@@ -395,8 +429,11 @@ namespace InvisibilityPotion.Visuals
             s.OuterFollowShare = 0.4f;   // round R: unchanged; the follow part gets 60 % of the burst (OuterFollowBurstFraction)
         }
 
-        /// <summary>Round M ruling 2a: mid grey, darker than the sky, so the fog reads as haze and never as light.</summary>
-        private static void ApplyHazeColor(FogSettings s) { s.R = 0.55f; s.G = 0.57f; s.B = 0.6f; }
+        /// <summary>
+        /// Round M ruling 2a: a grey darker than the sky, so the fog reads as haze and never as light. 0.5.0: 0.42/0.44/0.46 (was
+        /// 0.55/0.57/0.6, which the scene light still turned into cream white on the screenshots); estimated, not tuned in game.
+        /// </summary>
+        private static void ApplyWispColor(FogSettings s) { s.R = 0.42f; s.G = 0.44f; s.B = 0.46f; }
 
         public static FogSettings Defaults(int tier)
         {
@@ -414,9 +451,11 @@ namespace InvisibilityPotion.Visuals
                     // Round O (revision 9): round M overshot (volume 2.6 % effective alpha, cloud visible only at the bone centres);
                     // fewer, larger particles per bone so the blobs merge into one body cloud, alphas halfway between rounds L and M.
                     // Round S (revision 13): the body stays visible (the veil hides from AI; the fog is a hint): alpha 0.12.
-                    s.Rate = 7f; s.Size = 1.1f; s.Lifetime = 2.4f; s.Speed = 0.03f; s.Alpha = 0.12f;
-                    ApplyHazeColor(s); s.Emission = 0f;
-                    s.SpreadX = 1f; s.SpreadY = 0.6f; s.SpreadZ = 1f; s.Drift = 0.03f;
+                    // 0.5.0 (revision 15): ~60 torn wisps instead of ~220 soft puffs (user decision: "zerrissene Schwaden").
+                    s.FogMaterial = WispFogMaterial;
+                    s.Rate = 1.9f; s.Size = 0.9f; s.Lifetime = 2.4f; s.Speed = 0.03f; s.Alpha = 0.5f;
+                    ApplyWispColor(s); s.Emission = 0f;
+                    s.SpreadX = 4f; s.SpreadY = 1.5f; s.SpreadZ = 4f; s.Drift = 0.03f;
                     s.Trail = false;
                     // Round P (revision 10): the volume at 6 % effective alpha vanished by day; alpha 0.5, 3.5 m, instant (burst 30).
                     // Round Q (revision 11): burst 40, 40 % of the volume moves with the player (OuterFollowShare default 0.4).
@@ -438,9 +477,11 @@ namespace InvisibilityPotion.Visuals
                     // Round M (revision 8): tier II was a blown-out white blob in daylight; mid grey and alpha 0.12 (rate/size kept).
                     // Round O (revision 9): fewer, larger particles per bone (one merged cloud instead of 13 blobs), alpha 0.22.
                     // Round S (revision 13): tier II hid the player completely; alpha 0.14 so the silhouette shows through.
-                    s.Rate = 9f; s.Size = 1.2f; s.Lifetime = 2.6f; s.Speed = 0.05f; s.Alpha = 0.14f;
-                    ApplyHazeColor(s); s.Emission = 0f;
-                    s.SpreadX = 1.125f; s.SpreadY = 0.6f; s.SpreadZ = 1.025f; s.Drift = -0.066f;
+                    // 0.5.0 (revision 15): the same torn wisps as tier I, denser.
+                    s.FogMaterial = WispFogMaterial;
+                    s.Rate = 2.8f; s.Size = 1f; s.Lifetime = 2.6f; s.Speed = 0.05f; s.Alpha = 0.55f;
+                    ApplyWispColor(s); s.Emission = 0f;
+                    s.SpreadX = 4f; s.SpreadY = 1.5f; s.SpreadZ = 4f; s.Drift = -0.066f;
                     // Round L ruling 1: light fog in a wide area around the player (replaces the round J ring of flat discs);
                     // round M: left behind in the world, alpha 0.06.
                     // Round P (revision 10): stronger and wider than tier I (alpha 0.7, 4 m), instant (burst 45).
@@ -589,7 +630,10 @@ namespace InvisibilityPotion.Visuals
                                              || LiveParticlesOuter > ParticleWarnThreshold || LiveParticlesGround > ParticleWarnThreshold;
 
         /// <summary>maxParticles of one inner Bones emitter: the rate x lifetime budget, capped at <see cref="InnerParticleCap"/>.</summary>
-        public int InnerMaxParticles => Math.Min(InnerParticleCap, MaxParticles(Rate, Lifetime));
+        public int InnerMaxParticles => InnerMaxParticlesFor(Rate);
+
+        /// <summary>The same budget for an emitter with its own rate (wisps, <see cref="InnerRateFactor"/>).</summary>
+        public int InnerMaxParticlesFor(float rate) => Math.Min(InnerParticleCap, MaxParticles(rate, Lifetime));
 
         /// <summary>maxParticles of the Mesh emitter for <paramref name="enabledAnchors"/> anchors: budget capped at InnerParticleCap per anchor (at least 8).</summary>
         public int MeshMaxParticles(int enabledAnchors) =>
@@ -855,7 +899,7 @@ namespace InvisibilityPotion.Visuals
                 new FogKey("DistortionStrength", FogValueKind.Float, "Distortion body look (BodyVeilMode Distortion): how strongly the body bends the view behind it"),
                 new FogKey("DistortionColor", FogValueKind.Text, "Distortion body look: tint as r,g,b,a (a = how visible the tint is)"),
                 new FogKey("DistortionWave", FogValueKind.Float, "Distortion body look: how fast the ripples move; negative = the game's own speed"),
-                new FogKey("FogMaterial", FogValueKind.Text, "Texture of all fog puffs: soft (neutral soft puff, default), swamp_mist, ghost_smoke, wraith_smoke or slowwispysmoke (borrowed from the game)"),
+                new FogKey("FogMaterial", FogValueKind.Text, "Texture of the fog: wisp (torn wisps on the body, soft puffs around it; default of tier I and II), soft (neutral soft puffs), swamp_mist, ghost_smoke, wraith_smoke or slowwispysmoke (borrowed from the game)"),
                 new FogKey("FogEmitterMode", FogValueKind.Text, "Where the body cloud comes from: Bones = one source per body part below; Mesh = the whole body surface (falls back to Bones if that fails)"),
                 new FogKey("MeshOffset", FogValueKind.Float, "Body cloud with FogEmitterMode Mesh: how far off the body surface the puffs appear, in metres"),
             };
@@ -1323,12 +1367,18 @@ namespace InvisibilityPotion.Visuals
         {
             var fx = (float)x / Math.Max(1, size - 1) * NoiseCells;
             var fy = (float)y / Math.Max(1, size - 1) * NoiseCells;
+            return ValueNoise(fx, fy, Seed);
+        }
+
+        /// <summary>Smooth value noise in -1..1 at lattice position (fx, fy), deterministic per seed.</summary>
+        public static float ValueNoise(float fx, float fy, int seed)
+        {
             var ix = (int)Math.Floor(fx);
             var iy = (int)Math.Floor(fy);
             var tx = Smooth(fx - ix);
             var ty = Smooth(fy - iy);
-            var a = Lattice(ix, iy) + (Lattice(ix + 1, iy) - Lattice(ix, iy)) * tx;
-            var b = Lattice(ix, iy + 1) + (Lattice(ix + 1, iy + 1) - Lattice(ix, iy + 1)) * tx;
+            var a = Lattice(ix, iy, seed) + (Lattice(ix + 1, iy, seed) - Lattice(ix, iy, seed)) * tx;
+            var b = Lattice(ix, iy + 1, seed) + (Lattice(ix + 1, iy + 1, seed) - Lattice(ix, iy + 1, seed)) * tx;
             return a + (b - a) * ty;
         }
 
@@ -1344,14 +1394,49 @@ namespace InvisibilityPotion.Visuals
         private static float Smooth(float t) => t * t * (3f - 2f * t);
 
         /// <summary>Hash of a lattice point to -1..1.</summary>
-        private static float Lattice(int x, int y)
+        private static float Lattice(int x, int y, int seed)
         {
             unchecked
             {
-                var h = (uint)(x * 73856093) ^ (uint)(y * 19349663) ^ (uint)Seed;
+                var h = (uint)(x * 73856093) ^ (uint)(y * 19349663) ^ (uint)seed;
                 h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
                 return (h & 0xFFFF) / 32767.5f - 1f;
             }
+        }
+    }
+
+    /// <summary>
+    /// Alpha of the generated "wisp" fog texture (0.5.0), white rgb: <see cref="Grid"/> x <see cref="Grid"/> torn shapes, one picked at
+    /// random per particle. Each is fractal value noise cut off at <see cref="Threshold"/> (holes and ragged edges) times a soft
+    /// disc that is exactly 0 on the tile border, so neighbouring tiles never bleed into each other.
+    /// </summary>
+    public static class FogWisp
+    {
+        public const int Tile = 128;
+        public const int Grid = 2;
+        public const int Size = Tile * Grid;
+        public const int Octaves = 4;
+        public const int Cells = 4;            // lattice cells of the first octave; doubled per octave
+        public const float Persistence = 0.55f;
+        public const float Threshold = 0.5f;
+        public const float Contrast = 4.2f;
+        public const float EdgePower = 0.9f;
+
+        /// <summary>Alpha 0..1 of atlas pixel (x, y).</summary>
+        public static float Alpha(int x, int y)
+        {
+            int tx = x % Tile, ty = y % Tile, seed = 1 + x / Tile + y / Tile * Grid;
+            var r = FogSprite.Radius(tx, ty, Tile);
+            if (r >= 1f) return 0f;
+            float sum = 0f, total = 0f, weight = 1f;
+            for (int o = 0, cells = Cells; o < Octaves; o++, cells *= 2, weight *= Persistence)
+            {
+                sum += weight * (0.5f + 0.5f * FogSprite.ValueNoise((float)tx / (Tile - 1) * cells, (float)ty / (Tile - 1) * cells, seed * 101 + o));
+                total += weight;
+            }
+            var a = (sum / total - Threshold) * Contrast;
+            a = a < 0f ? 0f : a > 1f ? 1f : a;
+            return a * (float)Math.Pow(1f - r, EdgePower);
         }
     }
 

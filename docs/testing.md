@@ -794,3 +794,8 @@ Built without Unity and the game. First: `make unity-setup`, `make bundle` (comm
 - [ ] Huldra's Hair on fir and pine (`ip_lichen force`): the beards hang down, nothing sinks into the bark or floats; stages 1 to 3 (`ip_grow`) read as growth
 - [ ] Wind: beards, leaves and fronds sway; glowing capsules and the tear stay close to their fronds
 - [ ] Hel's Ember Fern by day and night in the Ashlands: fronds readable, not a black silhouette
+- [ ] Veil fog: `Config migration (look defaults revision 15): ...` once; `veil fog: wisp material from 'ip_fog_soft' ...: _MainTex 256x256, 4 torn shapes`
+- [ ] Veil fog T1/T2 by day: torn wisps, no white glow, the body stays readable, denser at the legs; T2 clearly denser than T1. Too bright or too dark: `ip_fogui`, Color (0.42/0.44/0.46 is an estimate)
+- [ ] The wisps differ from each other. If every puff shows four small wisps in a square, the shader ignores the texture sheet: report it
+- [ ] Veil fog at night, by a fire and in rain: neither glowing nor black; walking and running: the wisps follow the body
+- [ ] The wide fog is still smooth and still visible by day in its darker grey

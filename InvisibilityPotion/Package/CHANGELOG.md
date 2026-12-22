@@ -8,6 +8,7 @@
   - Goggles: the lenses are visible now (amber, ice, obsidian); worn silver instead of white; the Allfather's Eye glimmers like embers instead of glowing like neon.
 - Plants and ingredients have real foliage with pixelated edges, like Valheim's bushes: Huldra's Hair now hangs from the bark in long pale beards, Hel's Ember Fern is a charred fern instead of a black silhouette.
 - Meads and mead bases are as big as the vanilla ones: the mod measures the vanilla mead at startup and scales its own to match (tier I a little smaller, tier III a little bigger).
+- The veil fog around your body (Faint and Deep Veil) is torn grey wisps, thicker around the legs, instead of a bright white glow. The wide fog patch around you keeps its shape and is a little greyer. **Your own changes in `[Fog.Tier1]` and `[Fog.Tier2]` are reset once**; the old values are written to `BepInEx/LogOutput.log`. The former look: `FogMaterial = soft`, `Rate = 7`, `Size = 1.1`, `Alpha = 0.12`, `SpreadX/Y/Z = 1/0.6/1`, `Color = 0.55,0.57,0.6` (Faint Veil).
 - New status icons, painted like the item art. The Veil Cooldown shows a grey flask, like the vanilla mead cooldowns.
 - Server and clients need the same 0.5.x version.
 

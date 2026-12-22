@@ -593,3 +593,9 @@ Members used by `Goggles/*`, `Plants/*`, `Net/PlayerReveal.Core.cs`, the `Player
 - **Admin gate**: Jötunn 2.30.0 `SynchronizationManager.PlayerIsAdmin` ("clientside indicator if the current player has admin status on the current world, always true on local games", Jotunn.xml). `ConsoleCommand.IsCheat` (needs `devcommands`) is not used, so the Debug dev loop stays unchanged. `ZNet.IsServer()` covers the host and the dedicated console.
 - **Tree names**: `PineTree_01_dead` and `Pine_tree_normal_small` are not prefabs in 1.0.17 (`PrefabManager.GetPrefab` null, logged "not found" since 0.3.0); dropped from `TreeLichen.InspectOnly`. The eligible list (`TreeSaplingRule.EligibleTrees`: FirTree, FirTree_big, Pinetree_01, ...) is unchanged.
 
+## 0.5.0 – torn wisps around the body (2026-12-22, Unity API only, no new game members)
+
+- `FogMaterial = wisp` (default of tier I and II, look revision 15): the soft material (swamp_mist copy, `Custom/LitParticles`) with a generated 2x2 atlas as `_MainTex` (`FogWisp`). `ParticleSystem.textureSheetAnimation` picks one tile per particle (`frameOverTime` TwoConstants 0..0.9999). **Not verified:** that `Custom/LitParticles` samples `_MainTex` with the particle UVs the sheet writes.
+- Reason: 13 emitters x 7/s x 2.4 s are about 220 soft puffs at 0.12 alpha; stacked they cover about 70 % of the column at the player and read as a glow. The wisps are about 60 (tier I) and 90 (tier II), spread wider, few at the head and most at the feet (`InnerRateFactor`).
+- Wide fog and ground field keep the soft puff (`WideFogMaterial`), because the overlap cap is computed from its mean alpha.
+- Values were chosen with an offline simulation from the real texture and settings on a screenshot; lighting is not simulated.

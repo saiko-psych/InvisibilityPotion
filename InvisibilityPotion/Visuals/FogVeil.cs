@@ -409,6 +409,7 @@ namespace InvisibilityPotion.Visuals
                 if (!_fogWarned) { _fogWarned = true; Plugin.Log.LogWarning("veil fog: no particle material available; fog skipped"); }
                 return;
             }
+            var wide = FogSourceMaterial(s.WideFogMaterial) ?? source;   // wide fog and ground field: soft puffs next to the body's wisps
             var color = FogColor(s);
             snap.AppliedColor = color;
             var innerActive = s.InnerActive;
@@ -421,11 +422,11 @@ namespace InvisibilityPotion.Visuals
             // The outer layer is independent of the inner one (rate, alpha): it can be tuned and tested alone.
             Material outer = null;
             var outerVertexAlpha = 0f;
-            if (s.OuterActive) outer = MakeFogMaterial(source, snap, color, s.OuterAlpha, s.Emission, out outerVertexAlpha);
+            if (s.OuterActive) outer = MakeFogMaterial(wide, snap, color, s.OuterAlpha, s.Emission, out outerVertexAlpha);
             var groundVertexAlpha = 0f;
-            var ground = groundActive ? MakeFogMaterial(source, snap, color, s.GroundAlpha, s.Emission, out groundVertexAlpha) : null;
+            var ground = groundActive ? MakeFogMaterial(wide, snap, color, s.GroundAlpha, s.Emission, out groundVertexAlpha) : null;
             var groundUpperVertexAlpha = 0f;
-            var groundUpper = groundActive ? MakeFogMaterial(source, snap, color, s.GroundUpperAlpha, s.Emission, out groundUpperVertexAlpha) : null;
+            var groundUpper = groundActive ? MakeFogMaterial(wide, snap, color, s.GroundUpperAlpha, s.Emission, out groundUpperVertexAlpha) : null;
 
             var animator = p.m_animator;
             if (animator == null && !_noAnimatorWarned)
@@ -440,6 +441,8 @@ namespace InvisibilityPotion.Visuals
                 Rate = s.Rate, Size = s.Size, Lifetime = s.Lifetime, SpreadX = s.SpreadX, SpreadY = s.SpreadY, SpreadZ = s.SpreadZ,
                 Trail = s.InnerTrailMode, VertexAlpha = innerVertexAlpha, Material = inner,
                 MaxParticles = s.InnerMaxParticles,   // round M ruling 2c: <= InnerParticleCap per anchor
+                Wisps = s.Wisps && source.name == WispMaterialName,   // not on the fallback material, which has no wisp texture
+                Grow = s.Wisps ? FogSettings.WispGrow : 1f,
             };
             // inner == null: inner layer off (alpha or rate 0, or solo outer).
             if (inner != null && !(s.EmitterMode == FogEmitterMode.Mesh && SpawnMeshFog(p, snap, s, color, innerLayer)))
@@ -452,6 +455,8 @@ namespace InvisibilityPotion.Visuals
                     if (animator == null) break;
                     var bone = BoneFor(animator, a.Name);
                     if (bone == null) continue;
+                    innerLayer.Rate = s.Rate * s.InnerRateFactor(a.Name);   // read at once by SpawnEmitter, so one layer object is enough
+                    innerLayer.MaxParticles = s.InnerMaxParticlesFor(innerLayer.Rate);
                     snap.Fog.Add(SpawnEmitter(p.transform, bone, a.Name, FogLayerKind.Inner, a.Radius, new Vector3(a.X, a.Y, a.Z), color, innerLayer, s, snap.MaterialHasColor));
                 }
                 // No animator at all: one emitter at chest height so the fog does not silently disappear.
@@ -569,6 +574,8 @@ namespace InvisibilityPotion.Visuals
             public float GroundOffsetY;
             // Round T ruling 4 (volume): the overlap cap of the puff alpha near the player.
             public FogOverlapCap Cap;
+            // 0.5.0: the material carries the wisp atlas (FogWisp): one random tile per particle, slow spin.
+            public bool Wisps;
             public Material Material;
         }
 
@@ -946,6 +953,25 @@ namespace InvisibilityPotion.Visuals
                 sol.size = new ParticleSystem.MinMaxCurve(layer.Grow, new AnimationCurve(new Keyframe(0f, 1f / layer.Grow), new Keyframe(1f, 1f)));
             }
 
+            if (layer.Wisps)
+            {
+                // One of the Grid x Grid torn shapes per particle: TwoConstants picks one random value per particle for its whole life
+                // (frameOverTime is normalised, 0..1 over all tiles; just below 1 so the last tile does not wrap to the first).
+                var sheet = ps.textureSheetAnimation;
+                sheet.enabled = true;
+                sheet.mode = ParticleSystemAnimationMode.Grid;
+                sheet.numTilesX = sheet.numTilesY = FogWisp.Grid;
+                sheet.animation = ParticleSystemAnimationType.WholeSheet;
+                sheet.frameOverTime = new ParticleSystem.MinMaxCurve(0f, 0.9999f);
+                sheet.startFrame = new ParticleSystem.MinMaxCurve(0f);
+                sheet.cycleCount = 1;
+                var turn = ps.rotationOverLifetime;
+                turn.enabled = true;
+                turn.separateAxes = false;
+                var wispSpin = FogSettings.WispSpinDegPerSecond * Mathf.Deg2Rad;
+                turn.z = new ParticleSystem.MinMaxCurve(-wispSpin, wispSpin);
+            }
+
             if (layer.Volume)
             {
                 // Round T ruling 3: a slow spin per puff, random between -4 and +4 deg/s (TwoConstants = one random value per
@@ -1291,6 +1317,7 @@ namespace InvisibilityPotion.Visuals
         {
             name = FogSettings.NormalizeFogMaterial(name) ?? FogSettings.DefaultFogMaterial;
             if (name == "soft") return SoftFogMaterial();
+            if (name == FogSettings.WispFogMaterial) return WispFogMaterial();
             if (!FogMaterialSources.TryGetValue(name, out var source)) return SwampMistMaterial();
             if (_fogMaterials.TryGetValue(name, out var cached) && cached != null) return cached;
             if (ZNetScene.instance == null || _fogMaterialMissing.Contains(name)) return SwampMistMaterial();
@@ -1407,6 +1434,31 @@ namespace InvisibilityPotion.Visuals
                                $"{(m.HasProperty(MainTexId) ? $"ip_fog_sprite ({FogSprite.Size}x{FogSprite.Size} white, gaussian alpha, centre {FloatList.Format(FogSprite.CentreAlpha)}, noise +-{FloatList.Format(FogSprite.NoiseAmount * 100f)} %)" : "not declared, unchanged")}, _NormalTex {(oldNormal != null ? oldNormal.name : "-")} -> " +
                                $"{(m.HasProperty(NormalTexId) ? "ip_fog_flat_normal" : "not declared, unchanged")}");
             LogProperties("fog soft", m);
+            return m;
+        }
+
+        private const string WispMaterialName = "ip_fog_wisp";
+        private static Material _wispFogMaterial;
+
+        /// <summary>FogMaterial "wisp" (0.5.0): the soft material with the torn <see cref="FogWisp"/> atlas as _MainTex. Shared, never mutated.</summary>
+        private static Material WispFogMaterial()
+        {
+            if (_wispFogMaterial != null) return _wispFogMaterial;
+            var soft = SoftFogMaterial();
+            if (soft == null || !soft.HasProperty(MainTexId)) return soft;   // too early, or no texture slot: soft puffs
+            if (soft.name == "ip_fog_fallback") return soft;
+            const int size = FogWisp.Size;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = WispMaterialName };
+            var px = new Color[size * size];
+            for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+                px[y * size + x] = new Color(1f, 1f, 1f, FogWisp.Alpha(x, y));
+            tex.SetPixels(px);
+            tex.Apply();
+            var m = new Material(soft) { name = WispMaterialName };
+            m.SetTexture(MainTexId, tex);
+            _wispFogMaterial = m;
+            Plugin.Log.LogInfo($"veil fog: wisp material from '{soft.name}' (shader '{m.shader?.name}'): _MainTex {size}x{size}, {FogWisp.Grid * FogWisp.Grid} torn shapes");
             return m;
         }
 

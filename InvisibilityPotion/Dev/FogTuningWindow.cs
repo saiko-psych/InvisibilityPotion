@@ -354,9 +354,9 @@ namespace InvisibilityPotion.Dev
             Row("Colour G", ref s.G, 0f, 1f, 0.05f, def.G, saved.G);
             Row("Colour B", ref s.B, 0f, 1f, 0.05f, def.B, saved.B);
             Row("Emission (glow)", ref s.Emission, 0f, 1f, 0.05f, def.Emission, saved.Emission);
-            Row("Spread X", ref s.SpreadX, 0.05f, 3f, 0.05f, def.SpreadX, saved.SpreadX);
-            Row("Spread Y", ref s.SpreadY, 0.05f, 3f, 0.05f, def.SpreadY, saved.SpreadY);
-            Row("Spread Z", ref s.SpreadZ, 0.05f, 3f, 0.05f, def.SpreadZ, saved.SpreadZ);
+            Row("Spread X", ref s.SpreadX, 0.05f, 6f, 0.05f, def.SpreadX, saved.SpreadX);
+            Row("Spread Y", ref s.SpreadY, 0.05f, 6f, 0.05f, def.SpreadY, saved.SpreadY);
+            Row("Spread Z", ref s.SpreadZ, 0.05f, 6f, 0.05f, def.SpreadZ, saved.SpreadZ);
             Row("Drift m/s", ref s.Drift, -0.5f, 0.5f, 0.01f, def.Drift, saved.Drift);
             DrawFogMaterial(s);
             var inner = s.EmitterMode == FogEmitterMode.Mesh ? $"mesh ~{s.LiveParticlesMesh:0}" : $"~{s.LiveParticlesInner:0} per bone emitter";
