@@ -56,4 +56,33 @@ public class ModelScaleTests
         Assert.Equal("model", ModelScale.ScaledChild("Plant_T2_a"));
         Assert.Equal("attach", ModelScale.ScaledChild("Ingredient_T2"));
     }
+
+    // 0.5.0 (user, 2026-12-22): meads and bases match the vanilla ones, measured from the template prefab at startup.
+    [Theory]
+    [InlineData("MeadBottle_T1", 0.40f, 0.156f, 0.368f)]    // tier I a little smaller than the vanilla mead
+    [InlineData("MeadBottle_T2", 0.40f, 0.213f, 0.400f)]    // tier II the same size
+    [InlineData("MeadBottle_T3", 0.40f, 0.246f, 0.432f)]    // tier III a little bigger
+    [InlineData("MeadBowl_T1", 0.30f, 0.143f, 0.300f)]
+    [InlineData("MeadBowl_T3", 0.30f, 0.146f, 0.300f)]
+    public void Fit_GivesTheVanillaSizeTimesTheTierRatio(string prefab, float vanilla, float model, float expectedSize)
+    {
+        Assert.True(ModelScale.TryFit(prefab, vanilla, model, out var factor));
+        Assert.Equal(expectedSize, factor * model, 3);
+    }
+
+    [Theory]
+    [InlineData("MeadBottle_T1", 0f, 0.156f)]               // vanilla mesh not found
+    [InlineData("MeadBottle_T1", 0.04f, 0.156f)]            // implausible: below 5 cm
+    [InlineData("MeadBottle_T1", 1.6f, 0.156f)]             // implausible: above 1.5 m
+    [InlineData("MeadBottle_T1", float.NaN, 0.156f)]
+    [InlineData("MeadBottle_T1", 0.4f, 0f)]
+    [InlineData("MeadBottle_T1", 0.4f, float.PositiveInfinity)]
+    [InlineData("Goggles_T1", 0.4f, 0.2f)]                  // only meads and bases have a vanilla counterpart
+    [InlineData("Ingredient_T1", 0.4f, 0.1f)]
+    [InlineData(null, 0.4f, 0.1f)]
+    public void Fit_FallsBackToTheFixedFactors(string prefab, float vanilla, float model)
+    {
+        Assert.False(ModelScale.TryFit(prefab, vanilla, model, out var factor));
+        Assert.Equal(ModelScale.AttachFactor(prefab), factor);
+    }
 }

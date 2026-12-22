@@ -35,13 +35,14 @@ def reset():
 TEXTURES = {}                              # material name -> dict(path, size=(w, h), density, emission)
 
 
-def texture(name, img, density=100.0, emission=None):
+def texture(name, img, density=100.0, emission=None, folder=TEX_OUT):
     """Give material `name` a pixel texture (array from textures.paint). density: texels per metre for faces without explicit
-    UVs (projected along their dominant axis). emission: optional array of the same kind for <name>_e.png."""
-    path = os.path.join(TEX_OUT, name + ".png"); write_png(path, img)
+    UVs (projected along their dominant axis). emission: optional array of the same kind for <name>_e.png.
+    An array with alpha is cut out at 0.5 (foliage cards). folder: elsewhere for textures only the preview needs."""
+    path = os.path.join(folder, name + ".png"); write_png(path, img)
     e = None
     if emission is not None: e = os.path.join(TEX_OUT, name + "_e.png"); write_png(e, emission)
-    TEXTURES[name] = dict(path=path, size=(img.shape[1], img.shape[0]), density=density, emission=e)
+    TEXTURES[name] = dict(path=path, size=(img.shape[1], img.shape[0]), density=density, emission=e, alpha=img.shape[2] == 4)
 
 
 # ---------------------------------------------------------------- materials
@@ -61,9 +62,12 @@ def mat(name, color, alpha=1.0, rough=0.55, metal=0.0, emit=0.0):
     if t:
         def node(path):
             n = m.node_tree.nodes.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(path); n.interpolation = 'Closest'
-            return n.outputs["Color"]
-        c = node(t["path"]); m.node_tree.links.new(c, b.inputs["Base Color"])
-        if emit: m.node_tree.links.new(node(t["emission"]) if t["emission"] else c, b.inputs["Emission Color"])
+            return n.outputs["Color"], n.outputs["Alpha"]
+        c, a = node(t["path"]); m.node_tree.links.new(c, b.inputs["Base Color"])
+        if emit: m.node_tree.links.new(node(t["emission"])[0] if t["emission"] else c, b.inputs["Emission Color"])
+        if t["alpha"]:
+            m.node_tree.links.new(a, b.inputs["Alpha"])
+            if hasattr(m, "blend_method"): m.blend_method = 'CLIP'
     m.diffuse_color = color
     m.use_backface_culling = False
     if alpha < 1:

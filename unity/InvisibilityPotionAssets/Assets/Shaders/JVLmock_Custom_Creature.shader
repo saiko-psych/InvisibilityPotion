@@ -12,6 +12,7 @@ Shader "JVLmock_Custom/Creature"
         _Metallic ("Metallic", Range(0,1)) = 0
         _BumpMap ("Normal", 2D) = "bump" {}
         _Cutoff ("Alpha cutoff", Range(0,1)) = 0.5
+        _Cull ("Cull", Float) = 2   // 2 = back (as before); 0 = off for cut-out cards (0.5.0)
     }
     SubShader
     {

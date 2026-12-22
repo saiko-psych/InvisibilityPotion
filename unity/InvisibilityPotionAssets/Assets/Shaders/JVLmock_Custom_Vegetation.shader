@@ -11,6 +11,7 @@ Shader "JVLmock_Custom/Vegetation"
         _Metallic ("Metallic", Range(0,1)) = 0
         _BumpMap ("Normal", 2D) = "bump" {}
         _Cutoff ("Alpha cutoff", Range(0,1)) = 0.5
+        _Cull ("Cull", Float) = 0   // 0 = off: foliage cards are single quads seen from both sides (0.5.0)
         // Wind (plan 5 round N): the vanilla Custom/Vegetation sway properties (names and defaults read from the game's shader,
         // see AssetSetup.Wind). Declared here so the material serializes the values; Jötunn swaps in the real shader at runtime.
         _SwaySpeed ("SwaySpeed", Float) = 15

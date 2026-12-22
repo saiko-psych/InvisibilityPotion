@@ -14,6 +14,8 @@ namespace InvisibilityPotion.Items
     /// attach factor, and a small component on the root multiplies its own instance's attach by <see cref="DroppedRatio"/> in
     /// Awake (only world instances run Awake; the attach clones do not carry the root component).</item>
     /// </list>
+    /// Since 0.5.0 meads and mead bases take their size from the vanilla mead instead (<see cref="TryFit"/>); the bottle and bowl
+    /// factors are the fallback when it cannot be measured.
     /// History: fix round 2 bottles 1.6 / bowls 2.4 / plants 1.5; round K bottles 2.0, bowls 3.0, lichen 3.0, ingredients 4.5.
     /// </summary>
     public static class ModelScale
@@ -58,6 +60,33 @@ namespace InvisibilityPotion.Items
 
         /// <summary>World / attach: what a dropped instance multiplies its attach by (1 = nothing to do).</summary>
         public static float DroppedRatio(string bundlePrefab) => WorldFactor(bundlePrefab) / AttachFactor(bundlePrefab);
+
+        /// <summary>Plausible largest dimension of a vanilla mead or mead base in metres; anything else counts as a failed measurement.</summary>
+        public const float VanillaSizeMin = 0.05f, VanillaSizeMax = 1.5f;
+
+        /// <summary>Largest dimension relative to the vanilla counterpart: the three meads stay distinguishable by size, tier II matches.</summary>
+        public static float VanillaRatio(string bundlePrefab)
+        {
+            if (Group(bundlePrefab) != "bottle") return 1f;
+            return bundlePrefab.EndsWith("_T1", StringComparison.Ordinal) ? 0.92f : bundlePrefab.EndsWith("_T3", StringComparison.Ordinal) ? 1.08f : 1f;
+        }
+
+        /// <summary>
+        /// Factor that brings a mead or mead base to the size of its vanilla counterpart, for the ground, the hand and the item stand
+        /// alike, as vanilla does. <paramref name="vanillaSize"/> and <paramref name="modelSize"/> are the largest dimensions of both
+        /// models, unscaled, so it does not matter how the vanilla one lies in its prefab. False (and the fixed attach factor) for
+        /// other groups or an implausible measurement.
+        /// </summary>
+        public static bool TryFit(string bundlePrefab, float vanillaSize, float modelSize, out float factor)
+        {
+            factor = AttachFactor(bundlePrefab);
+            var g = Group(bundlePrefab);
+            if (g != "bottle" && g != "bowl") return false;
+            if (!(vanillaSize >= VanillaSizeMin && vanillaSize <= VanillaSizeMax)) return false;   // written so that NaN fails too
+            if (!(modelSize > 0.001f && modelSize < 10f)) return false;
+            factor = vanillaSize * VanillaRatio(bundlePrefab) / modelSize;
+            return true;
+        }
 
         /// <summary>Name of the direct child whose localScale carries the factor: "model" for plants, "attach" for items.</summary>
         public static string ScaledChild(string bundlePrefab) =>

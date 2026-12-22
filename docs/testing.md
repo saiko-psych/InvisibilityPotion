@@ -462,7 +462,7 @@ Wind:
 
 ## Plan 5 – plants variation round (blossom angles, fern ages, embedded groups)
 
-Preview: `tools/blender/preview-plants-v6.png`. Bundles rebuilt; the log lists `Plant_T2_d/e`, `Plant_T3_d/e` among the plant prefabs.
+Preview: `tools/blender/preview-plants-v7.png`. Bundles rebuilt; the log lists `Plant_T2_d/e`, `Plant_T3_d/e` among the plant prefabs.
 
 - [ ] Log: `plants: IP_BaldrsTear built (T2, ..., variants a/b/c/d/e mixed by position ...)`, same for `IP_HelsEmberFern`; `IP_BaldrsTear_a..e` and `IP_HelsEmberFern_a..e` exist (`ip_prefabs IP_BaldrsTear_`)
 - [ ] Log: `plants: vegetation IP_BaldrsTear: ... ground offset -0.03 m, ground tilt chance 1` (and the fern); `ip_veg` prints `ground offset -0.03, ground tilt chance 1` for both
@@ -778,7 +778,7 @@ high reading is not. Write every reading into the table of the run.
 
 Built without Unity and the game. First: `make unity-setup`, `make bundle` (commit the generated `.meta`, `.mat`, `.prefab` files and `InvisibilityPotion/Assets/ip_assets`), `make build`, `make run`. Do not run `make models` for this check: the committed FBX files and textures are the ones to test.
 
-- [ ] `build/unity-setup.log`: every `bottle_*`, `bowl_*` and goggles material says `pixel texture WxH`; no `Failed`, no missing `_EmissionMap`
+- [ ] `build/unity-setup.log`: every material except `bottle_mist_t1..3` says `pixel texture WxH`; no `Failed`, no missing `_EmissionMap`
 - [ ] Startup log: `assets: loaded 'ip_assets' ...`, `assets: shader check ...: 0 material(s) still had a JVLmock_ shader`; note the new bundle size
 - [ ] Meads on a table, held, dropped and on the item stand: hard square texels (not blurred), about as coarse as the item stand's wood; runes upright, readable and not mirrored; no seams or shifted texels
 - [ ] Brightness next to vanilla meads by day, at night and by a fire: not brighter or more colourful; silver reads as worn metal, neither white nor black
@@ -787,3 +787,10 @@ Built without Unity and the game. First: `make unity-setup`, `make bundle` (comm
 - [ ] The cork wisp still rises from each mead in its tier colour
 - [ ] Inventory icons of the nine items are lit and readable
 - [ ] Status icons in the HUD: T1, T2, T3, Veil Broken, Veil Cooldown (with the vanilla red cross) can be told apart, by day and at night
+- [ ] Sizes: the startup log has one line per item, `assets: size MeadInvisibility_T2 0.xxx m (x..), vanilla MeadHealthMinor 0.xxx m`; T2 equals vanilla, T1 is 8 % smaller, T3 8 % bigger, bases equal `MeadBaseHealthMinor`; no `not measurable` warning. Paste the lines
+- [ ] Sizes by eye: a vanilla mead and the three veil meads side by side on a Serving Tray, on the ground (`ip_spawn MeadHealthMinor`), on an item stand and in the hand; the same for the bases
+- [ ] Ingredients next to a dropped vanilla Thistle: the log lines `assets: size VeilIngredient_TN ...` give both sizes (fixed factor x8, not fitted). Too big?
+- [ ] Plants from every side: leaves visible from both sides, pixelated edges, no black or white fringes, not thinned out at 20 m
+- [ ] Huldra's Hair on fir and pine (`ip_lichen force`): the beards hang down, nothing sinks into the bark or floats; stages 1 to 3 (`ip_grow`) read as growth
+- [ ] Wind: beards, leaves and fronds sway; glowing capsules and the tear stay close to their fronds
+- [ ] Hel's Ember Fern by day and night in the Ashlands: fronds readable, not a black silhouette

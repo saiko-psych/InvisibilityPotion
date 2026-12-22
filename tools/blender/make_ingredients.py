@@ -1,77 +1,103 @@
-"""Procedural low-poly ingredient pickup items (what the player carries after harvesting), v1.
-Run from the repo root: blender -b --python tools/blender/make_ingredients.py
+"""Procedural ingredient pickup items (what the player carries after harvesting), v2: pixel-textured cut-out cards (0.5.0 look).
+Run from the repo root: blender -b --python tools/blender/make_ingredients.py     (IP_RENDER=CYCLES without a display)
 
-Tier I   Huldra's Hair tuft   loose bundle of grey-green lichen strands tied with twine, a few pale tips
-Tier II  Baldr's Tear         one white-blue bell blossom on a short stem with two white berries, faint blue glow in the cup
-Tier III Hel's Ember spore    a black fern frond fragment curled around three glowing ember spore capsules
+Tier I   Huldra's Hair tuft   a lock of pale beard lichen tied with twine
+Tier II  Baldr's Tear         one white-blue bell blossom on a short stem with a leaf and two white berries
+Tier III Hel's Ember spore    a sprig of charred fern fronds holding three glowing ember capsules
 All items lie on the ground as dropped. Pivot at the base (lowest point at z = 0, centred in x/y); `attach` empty at
-the item's bounding-box centre. Strands, petals and leaflets are double-sided (two opposite faces).
+the item's bounding-box centre. Cards are single quads; AssetSetup switches culling off for cut-out textures.
 """
 import math, os, random, sys
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import OUT, HERE, Builder, bezier, empty, export_fbx, tri_count, write_log, reset, \
-    ground, ruler, light, camera, world, render
+    ground, ruler, light, camera, world, render, texture
+from textures import paint, beard, leaf, frond as frond_card
 
-PREVIEW = os.path.join(HERE, "preview-ingredients-v1.png")
+PREVIEW = os.path.join(HERE, "preview-ingredients-v2.png")
 
 # ==== KNOBS (metres) ====
 SEED = 21
-MATS = {
-    "ingr_lichen":       ((0.36, 0.43, 0.31, 1), 0.85, 0.0, 0.0),
-    "ingr_lichen_shade": ((0.26, 0.32, 0.23, 1), 0.9, 0.0, 0.0),
-    "ingr_lichen_tip":   ((0.62, 0.66, 0.55, 1), 0.8, 0.0, 0.0),
-    "ingr_twine":        ((0.50, 0.40, 0.25, 1), 0.95, 0.0, 0.0),
-    "ingr_petal":        ((0.82, 0.88, 0.96, 1), 0.5, 0.0, 0.0),
-    "ingr_glow":         ((0.25, 0.55, 1.00, 1), 0.4, 0.0, 1.2),
-    "ingr_stem":         ((0.33, 0.45, 0.38, 1), 0.8, 0.0, 0.0),
-    "ingr_berry":        ((0.92, 0.92, 0.86, 1), 0.35, 0.0, 0.0),
-    "ingr_frond":        ((0.06, 0.055, 0.055, 1), 0.75, 0.0, 0.0),
-    "ingr_spore":        ((0.95, 0.24, 0.03, 1), 0.5, 0.0, 1.3),
+SMOOTH = 50
+DENSITY = 550            # texels per metre: the game shows ingredients at x8 (about 14 mm per texel)
+MATS = {                 # colours are preview tints; the look comes from the textures
+    "ingr_lichen":  ((0.45, 0.50, 0.38, 1), 0.95, 0.0, 0.0),
+    "ingr_twine":   ((0.50, 0.40, 0.25, 1), 0.95, 0.0, 0.0),
+    "ingr_petal":   ((0.82, 0.88, 0.96, 1), 0.8, 0.0, 0.0),
+    "ingr_glow":    ((0.25, 0.55, 1.00, 1), 0.6, 0.0, 0.9),
+    "ingr_stem":    ((0.33, 0.45, 0.38, 1), 0.9, 0.0, 0.0),
+    "ingr_stem_char": ((0.10, 0.08, 0.075, 1), 0.95, 0.0, 0.0),
+    "ingr_blade":   ((0.50, 0.62, 0.64, 1), 0.9, 0.0, 0.0),
+    "ingr_berry":   ((0.92, 0.92, 0.86, 1), 0.6, 0.0, 0.0),
+    "ingr_fern":    ((0.10, 0.08, 0.075, 1), 0.95, 0.0, 0.0),
+    "ingr_spore":   ((0.95, 0.30, 0.04, 1), 0.6, 0.0, 1.3),
 }
-T1 = dict(strands=14, length=(0.06, 0.09), width=(0.005, 0.008), knot_x=-0.035, tail=0.012)
-T2 = dict(bell_len=0.045, bell_r=0.022, petals=6, stem_len=0.05, berry_r=0.007)
-T3 = dict(curl_r=0.034, turns=1.15, leaflets=11, leaflet_len=0.026, leaflet_base=0.006, capsule_r=0.0075)
+# Colour ramps, dark to light, sRGB: the same as the plants in make_plants.py
+LICHEN = [(0.25, 0.30, 0.24), (0.38, 0.43, 0.34), (0.51, 0.56, 0.45), (0.64, 0.68, 0.56), (0.77, 0.79, 0.67)]
+TWINE = [(0.26, 0.19, 0.11), (0.45, 0.35, 0.21), (0.62, 0.52, 0.35)]
+PETAL = [(0.47, 0.58, 0.72), (0.64, 0.74, 0.84), (0.80, 0.87, 0.92), (0.94, 0.96, 0.96)]
+TEAR = [(0.13, 0.35, 0.62), (0.26, 0.56, 0.82), (0.50, 0.78, 0.93), (0.82, 0.95, 0.98)]
+STEM = [(0.17, 0.24, 0.20), (0.26, 0.35, 0.28), (0.38, 0.48, 0.38)]
+FROSTLEAF = [(0.16, 0.27, 0.26), (0.26, 0.40, 0.37), (0.40, 0.54, 0.50), (0.58, 0.70, 0.67), (0.78, 0.86, 0.85)]
+BERRY = [(0.58, 0.60, 0.53), (0.76, 0.77, 0.68), (0.90, 0.90, 0.82)]
+FROND = [(0.13, 0.095, 0.09), (0.21, 0.155, 0.14), (0.31, 0.22, 0.185), (0.43, 0.29, 0.22), (0.57, 0.36, 0.23)]
+EMBER = [(0.62, 0.17, 0.03), (0.86, 0.36, 0.07), (0.98, 0.68, 0.24)]
+
+
+def textures():
+    texture("ingr_lichen", beard("ingr_lichen", 46, 22, 3, LICHEN), DENSITY)
+    texture("ingr_twine", paint("ingr_twine", "twine", 6, 24, TWINE), DENSITY*1.5)
+    texture("ingr_petal", paint("ingr_petal", "glass", 14, 36, PETAL), DENSITY)
+    texture("ingr_glow", paint("ingr_glow", "disc", 10, 10, TEAR, rim=0.1), DENSITY)
+    for n, c in (("ingr_stem", STEM), ("ingr_berry", BERRY), ("ingr_spore", EMBER), ("ingr_stem_char", FROND[:3])): texture(n, paint(n, "stone", 8, 12, c), DENSITY)
+    texture("ingr_blade", leaf("ingr_blade", 34, 11, FROSTLEAF), DENSITY)
+    texture("ingr_fern", frond_card("ingr_fern", 52, 26, FROND, 9), DENSITY)
+
+
+T1 = dict(locks=9, length=(0.066, 0.090), width=0.034, knot_x=-0.035)
+T2 = dict(bell_len=0.045, bell_r=0.022, petals=6, stem_len=0.055, berry_r=0.007)
+T3 = dict(fronds=((-34, 0.082, 0.9), (30, 0.076, 1.1), (-2, 0.095, 1.35)), width=0.042, capsule_r=0.0085)   # (angle, length, curl)
 # ======================
 
 scene = reset()
+textures()
 
 
-def card(B, q, m):
-    """Double-sided quad or triangle: both windings, excluded from the normal recalculation."""
+def strip(B, m, pts, halves, side, cell=(0.0, 1.0), droop=0.0, v0=0.0, v1=1.0):
+    """Two half cards along pts (a fold at the middle): side = one unit vector per point, v runs v0..v1 along the strip."""
     if not hasattr(B, "keep"): B.keep = []
-    B.keep += [f for f in (B.face(list(q), m), B.face(list(reversed(q)), m)) if f]
-
-
-def ribbon(B, pts, widths, side, mats):
-    for i in range(len(pts) - 1):
-        a, b = pts[i], pts[i+1]
-        card(B, [a - side*widths[i]/2, a + side*widths[i]/2, b + side*widths[i+1]/2, b - side*widths[i+1]/2], mats[i])
+    rows = []
+    for p, h, sd in zip(pts, halves, side):
+        dn = Vector((0, 0, -droop*h)); rows.append((B.v(p - sd*h + dn), B.v(p), B.v(p + sd*h + dn)))
+    n = len(pts) - 1; u = (cell[0], (cell[0] + cell[1])/2, cell[1])
+    for i in range(n):
+        a, b = v0 + (v1 - v0)*i/n, v0 + (v1 - v0)*(i + 1)/n
+        for k in (0, 1):
+            f = B.face([rows[i][k], rows[i][k+1], rows[i+1][k+1], rows[i+1][k]], m, [(u[k], a), (u[k+1], a), (u[k+1], b), (u[k], b)])
+            if f:
+                f.normal_update()
+                if f.normal.z < 0: f.normal_flip()
+                B.keep.append(f)
 
 
 def tuft(rng):
     t = T1; B = Builder(MATS)
-    knot = Vector((t["knot_x"], 0, 0.009))
-    for i in range(t["strands"]):
-        a = math.radians(rng.uniform(-28, 28)); L = rng.uniform(*t["length"])
-        d = Vector((math.cos(a), math.sin(a), 0))
-        lift = rng.uniform(0.0, 0.006)
-        pts = [knot + Vector((0, rng.uniform(-0.003, 0.003), rng.uniform(-0.002, 0.002)))]
-        for k in range(1, 5):
-            f = k/4
-            pts.append(knot + d*L*f + Vector((0, 0, -0.007*f + lift*math.sin(math.pi*f)))
-                       + Vector((-d.y, d.x, 0))*0.006*math.sin(2*math.pi*f + i))
-        w = rng.uniform(*t["width"])
-        m = "ingr_lichen" if i % 3 else "ingr_lichen_shade"
-        ribbon(B, pts, [w*0.7, w, w*0.9, w*0.7, w*0.35], Vector((-d.y, d.x, 0)), [m, m, m, "ingr_lichen_tip" if i % 2 else m])
-        if i % 4 == 0:                                   # cut tops sticking out behind the knot
-            p0 = knot; p1 = knot + Vector((-t["tail"], rng.uniform(-0.004, 0.004), -0.003))
-            ribbon(B, [p0, p1], [w*0.8, w*0.6], Vector((0, 1, 0)), ["ingr_lichen_shade"])
-    # twine: two wraps around the bundle and a loose end
-    for k, dx in enumerate((-0.002, 0.003)):
-        B.torus(knot + Vector((dx, 0, 0)), (1, 0, 0), 0.0085 - 0.001*k, 0.0016, 8, 3, "ingr_twine", stretch=1.0)
-    B.tube([knot + Vector((0.003, 0.008, 0)), knot + Vector((0.006, 0.02, -0.004)), knot + Vector((0.004, 0.03, -0.008))],
-           [0.0013, 0.0012, 0.0], 3, "ingr_twine")
+    knot = Vector((t["knot_x"], 0, 0.0105)); up = Vector((0, 0, 1))
+    for i in range(t["locks"]):
+        a = math.radians(-30 + 60*(i + 0.5)/t["locks"] + rng.uniform(-5, 5)); L = rng.uniform(*t["length"])
+        d = Vector((math.cos(a), math.sin(a), 0)); sd = Vector((-d.y, d.x, 0))
+        lie = rng.uniform(0.0, 0.010); roll = rng.uniform(-0.7, 0.7)
+        pts = [knot + d*L*f + up*(lie*math.sin(math.pi*f) - 0.0085*f) + sd*0.005*math.sin(3*f + i) for f in (0, 0.25, 0.5, 0.75, 1)]
+        h = t["width"]/2
+        c = rng.randrange(3)/3
+        strip(B, "ingr_lichen", pts, [h*0.25, h*0.7, h, h, h], [(sd + up*roll*(1 - f)).normalized() for f in (0, 0.25, 0.5, 0.75, 1)], (c, c + 1/3), v0=1.0, v1=0.0)
+    for k in range(3):                                         # cut ends behind the knot
+        d = Vector((-1, (k - 1)*0.35, -0.15)).normalized(); sd = Vector((-d.y, d.x, 0)).normalized()
+        strip(B, "ingr_lichen", [knot, knot + d*0.011, knot + d*0.021], [0.004, 0.007, 0.008], [sd]*3, (k/3, (k + 1)/3), v0=1.0, v1=0.55)
+    for dx in (-0.0035, 0.0, 0.0035):
+        B.torus(knot + Vector((dx, 0, 0)), (1, 0, 0), 0.0082, 0.0023, 9, 5, "ingr_twine")
+    B.tube([knot + Vector((0.003, 0.008, 0.002)), knot + Vector((0.007, 0.018, -0.003)), knot + Vector((0.004, 0.028, -0.0085))],
+           [0.002, 0.002, 0.0017], 5, "ingr_twine", cap=True)
     return B
 
 
@@ -88,17 +114,22 @@ def blossom(rng):
         for rf, lf in prof:
             rows.append([base + ax*L*lf + R*rf*(math.cos(a0 + da)*u + math.sin(a0 + da)*v) for da in (-half, 0, half)])
         tip = rows[-1][1] + ax*L*0.12
-        for r0, r1 in zip(rows[:-2], rows[1:-1]):
-            card(B, [r0[0], r0[1], r1[1], r1[0]], "ingr_petal"); card(B, [r0[1], r0[2], r1[2], r1[1]], "ingr_petal")
-        r1 = rows[-2]
-        card(B, [r1[0], r1[1], tip], "ingr_petal"); card(B, [r1[1], r1[2], tip], "ingr_petal")
+        cu = lambda k: (p + k/2)/t["petals"]
+        rows = [[B.v(q) for q in row] for row in rows[:-1]]; tip = B.v(tip)
+        for i, (r0, r1) in enumerate(zip(rows, rows[1:])):
+            v0, v1 = prof[i][1]*0.9, prof[i+1][1]*0.9
+            for k in (0, 1): B.face([r0[k], r0[k+1], r1[k+1], r1[k]], "ingr_petal", [(cu(k), v0), (cu(k+1), v0), (cu(k+1), v1), (cu(k), v1)])
+        r1 = rows[-1]; v1 = prof[-2][1]*0.9
+        for k in (0, 1): B.face([r1[k], r1[k+1], tip], "ingr_petal", [(cu(k), v1), (cu(k+1), v1), (cu(1), 0.99)])
     # glowing cup and teardrop
     B.tube([base + ax*L*0.1, base + ax*L*0.4, base + ax*L*0.72], [R*0.25, R*0.55, R*0.5], 6, "ingr_glow", cap=True)
     tear = base + ax*L*1.25
     B.tube([tear - ax*0.009, tear - ax*0.003, tear + ax*0.004, tear + ax*0.008], [0.0, 0.004, 0.0045, 0.0], 5, "ingr_glow")
     # short stem with a green cap, two berries on a twig
     stem = bezier([base - ax*0.004, base - ax*0.02 + Vector((0, 0.004, -0.01)), base - ax*t["stem_len"] + Vector((0, 0.01, -0.018))], 4)
-    B.tube(stem, [0.0035, 0.003, 0.0028, 0.0025], 4, "ingr_stem", cap=True)
+    B.tube(stem, [0.0042, 0.0040, 0.0038, 0.0036], 6, "ingr_stem", cap=True)
+    q = stem[-1] + Vector((0.004, 0, 0.002)); d = Vector((0.55, 0.83, 0)); sd = Vector((-d.y, d.x, 0))   # one leaf at the cut end
+    strip(B, "ingr_blade", [q + d*0.062*f + Vector((0, 0, 0.016*math.sin(math.pi*f*0.9))) for f in (0, 0.25, 0.5, 0.75, 1)], [0.0085]*5, [sd]*5, droop=-0.35)
     B.tube([base - ax*0.004, base + ax*0.008], [0.003, R*0.3], 6, "ingr_stem")
     tw = stem[2]
     for k, off in enumerate((Vector((0.004, -0.016, -0.004)), Vector((-0.006, -0.02, -0.005)))):
@@ -109,37 +140,26 @@ def blossom(rng):
 
 def ember_frond(rng):
     t = T3; B = Builder(MATS)
-    # rachis: a flat spiral lying on the ground, curling inwards around the capsules
-    n = 11; pts = []
-    for i in range(n):
-        f = i/(n - 1); ph = f*t["turns"]*2*math.pi; r = t["curl_r"]*(1 - 0.62*f)
-        pts.append(Vector((math.cos(ph)*r, math.sin(ph)*r, 0.004 + 0.010*f)))
-    B.tube(pts, [0.0028*(1 - 0.6*i/(n - 1)) for i in range(n - 1)] + [0.0], 3, "ingr_frond")
-    # sawtooth leaflets on the outer side, angled up so they read from above, shrinking toward the tip
-    for i in range(t["leaflets"]):
-        s = (i + 0.5)/t["leaflets"]*(n - 2)
-        j = int(s); q = pts[j].lerp(pts[j+1], s - j); tan = (pts[j+1] - pts[j]).normalized()
-        out = Vector((q.x, q.y, 0)).normalized()
-        ll = t["leaflet_len"]*(1 - 0.6*i/t["leaflets"])
-        for sg, side in ((1, out), (-1, -out)):
-            if sg < 0 and i < t["leaflets"] - 3: continue     # inner leaflets only near the tip (room for the capsules)
-            d = (side + tan*0.4 + Vector((0, 0, 0.45))).normalized()
-            qa, qb = q - tan*t["leaflet_base"], q + tan*t["leaflet_base"]; tip = q + d*ll
-            card(B, [qa, tip, qb], "ingr_frond")
-            p0, p1 = qb.lerp(tip, 0.3), qb.lerp(tip, 0.65)
-            card(B, [p0, p1 + tan*ll*0.18, p1], "ingr_frond")      # saw tooth
-    # three glowing spore capsules nestled inside the curl
-    for k in range(3):
-        a = 2*math.pi*k/3 + 0.5
-        B.ico((math.cos(a)*0.011, math.sin(a)*0.011, t["capsule_r"]), (t["capsule_r"]*rng.uniform(0.9, 1.1),)*3,
-              "ingr_spore", 1, 0.1, rng)
+    foot = Vector((-0.045, 0, 0.006))
+    for i, (deg, L, curl) in enumerate(t["fronds"]):
+        a = math.radians(deg); d = Vector((math.cos(a), math.sin(a), 0)); sd = Vector((-d.y, d.x, 0))
+        p, pts = foot.copy(), [foot.copy()]
+        for k in range(6):                                     # the tip curls up off the ground
+            e = 0.12 + curl*max(0.0, k/5 - 0.35)**1.5*1.6
+            p = p + (d*math.cos(e) + Vector((0, 0, math.sin(e))))*L/6; pts.append(p.copy())
+        for q in pts: q.z += 0.0025*i
+        strip(B, "ingr_fern", pts, [t["width"]/2*(L/0.085)]*7, [sd]*7, droop=0.22)
+        B.tube(pts[:4], [0.0028, 0.0022, 0.0014, 0.0], 5, "ingr_stem_char")
+    for k, (x, y) in enumerate(((-0.016, -0.011), (-0.008, 0.010), (0.006, -0.002))):   # capsules lying on the fronds
+        q = t["capsule_r"]*rng.uniform(0.9, 1.1)
+        B.ico((x, y, 0.0125 + 0.002*k), (q, q, q*1.05), "ingr_spore", 1, 0.08, rng)
     return B
 
 
 items = {}
 for i, (k, fn) in enumerate((("t1", tuft), ("t2", blossom), ("t3", ember_frond))):
     B = fn(random.Random(SEED + i))
-    ob = B.finish(f"ingredient_{k}")
+    ob = B.finish(f"ingredient_{k}", smooth=SMOOTH)
     vs = [v.co for v in ob.data.vertices]
     lo = Vector((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
     hi = Vector((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
@@ -164,6 +184,6 @@ tgt = (0, 0, 0.01)
 light("key", 'AREA', (0.5, -0.6, 0.7), 14, (1.0, 0.85, 0.7), 0.6, tgt)
 light("fill", 'AREA', (-0.7, -0.4, 0.4), 4, (0.7, 0.8, 1.0), 0.8, tgt)
 light("rim", 'AREA', (0.0, 0.7, 0.5), 8, (1.0, 0.9, 0.8), 0.5, tgt)
-camera((0.01, -0.38, 0.26), (0.01, 0.025, 0.0), 45)
+camera((0.01, -0.34, 0.30), (0.01, 0.015, 0.0), 45)
 world((0.10, 0.10, 0.11, 1))
 render("preview-ingredients.png", PREVIEW, "ingredients.blend")

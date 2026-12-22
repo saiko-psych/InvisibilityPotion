@@ -2,10 +2,12 @@
 
 ## 0.5.0 (unreleased)
 
-- New look, closer to Valheim's own art: the meads, mead bases and veil goggles are remodelled with rounded, hand-made shapes and coarse pixel textures instead of flat colours.
+- New look, closer to Valheim's own art: the meads, mead bases, veil goggles, plants and ingredients are remodelled with rounded, hand-made shapes and coarse pixel textures instead of flat colours.
   - Meads: a green flask in a twine sling, a glazed stoneware jug with a leather strap, a dark violet flask in a cage of tarnished silver with runes cut into the belt.
   - Mead bases: twine, leather and silver bindings, the stirred brew is painted.
   - Goggles: the lenses are visible now (amber, ice, obsidian); worn silver instead of white; the Allfather's Eye glimmers like embers instead of glowing like neon.
+- Plants and ingredients have real foliage with pixelated edges, like Valheim's bushes: Huldra's Hair now hangs from the bark in long pale beards, Hel's Ember Fern is a charred fern instead of a black silhouette.
+- Meads and mead bases are as big as the vanilla ones: the mod measures the vanilla mead at startup and scales its own to match (tier I a little smaller, tier III a little bigger).
 - New status icons, painted like the item art. The Veil Cooldown shows a grey flask, like the vanilla mead cooldowns.
 - Server and clients need the same 0.5.x version.
 

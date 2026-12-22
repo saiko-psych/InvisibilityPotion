@@ -113,7 +113,6 @@ T3 = dict(mask_span=(-150, -30), mask_z=(-0.034, 0.040), mask_th=0.005,
           rune_z=0.032, rune_h=0.011, crest_w=0.019, crest_h=0.022)   # crest plate + Ansuz mark on the brow centre
 # =============================================================================
 
-ONE_EYED = os.environ.get("IP_T3", "") == "one-eyed"     # design variant: Odin's lost eye closed by a riveted rune plate
 scene = reset()
 textures()
 
@@ -433,12 +432,7 @@ def allfather(rng):
     for sx in (-1, 1):
         c_th = mask_th_at(sx*EX, 0.002)
         conform_ring(c_th, 0.002, lr - 0.002, lr + 0.007, -0.002, 0.0085, 14, "flametal")
-        if sx > 0 and ONE_EYED:                                    # the wearer's left eye: plate, four rivets
-            conform_disc(c_th, 0.002, lr, 0.0070, 0.0035, 14, "flametal_rune")
-            for a in (45, 135, 225, 315):
-                q = surf(c_th, 0.002, lr*0.78*math.cos(math.radians(a)), lr*0.78*math.sin(math.radians(a)), 0.0085)
-                B.disc(q, on_mask_th(c_th, 0.002, 0)[1], 0.0026, 5, "chain", dome=0.0022)
-        else: conform_disc(c_th, 0.002, lr, 0.0070, 0.0035, 14, "obsidian_glass")
+        conform_disc(c_th, 0.002, lr, 0.0070, 0.0035, 14, "obsidian_glass")
     # small riveted crest plate in the brow V carrying an Ansuz rune (painted, glowing faintly)
     c, nrm = on_mask(0.0, t["rune_z"], 0.0)
     up = Vector((0, 0, 1)); rt = up.cross(nrm).normalized(); c = c + nrm*0.0035
@@ -537,4 +531,4 @@ cams = [((0.0, -0.62, 0.05), (0.0, -0.02, 0.008), 82), ((0.47, -0.40, 0.10), (0.
         ((0.60, -0.06, 0.02), (0.0, -0.02, 0.008), 76)]                     # front, 3/4, side (fit check)
 render_panels([dict(height=300, panels=[dict(width=w, cam=cam, show=[head, ob] + lights)
                                         for w, ob in zip((427, 427, 426), models.values())]) for cam in cams],
-              "preview-goggles.png", None if ONE_EYED else PREVIEW, "goggles.blend")
+              "preview-goggles.png", PREVIEW, "goggles.blend")

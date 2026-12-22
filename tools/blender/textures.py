@@ -1,7 +1,7 @@
 """Procedural pixel textures in the manner of Valheim's: few, large, hard-edged texels with a painted light-to-dark ramp.
 
 Pure numpy (no bpy), deterministic: the seed is the CRC32 of the texture name, so a texture only changes when its recipe does.
-Arrays are (height, width, 3) floats 0..1 in sRGB, row 0 = bottom (v = 0), as Blender and Unity address them.
+Arrays are (height, width, 3) floats 0..1 in sRGB, with a fourth channel (0 or 1) for cut-out foliage, row 0 = bottom (v = 0), as Blender and Unity address them.
 Every texture tiles horizontally; everything except `glass`, `disc` and decorated bands also tiles vertically.
 
 Texel size: a vanilla item stand shows about 20 texels across its face (docs/screenshots/bottles-on-serving-tray.jpg), so
@@ -132,8 +132,80 @@ def cracks(name, h, w, colours, width=0.035, cells=(4, 5), cover=0.55):
     return ramp(heat, [(0, 0, 0)] + list(colours), 6)*(heat > 0.02)[..., None]
 
 
+# ---------------------------------------------------------------- foliage cards: the leaf shape is in the alpha channel
+# The colour also fills the cut-away texels, so mip levels do not darken the edges.
+
+def cut(rgb, mask):
+    return np.dstack([rgb, mask.astype(float)])
+
+
+def lichen(name, size, count, colours):
+    """`count` lobed rosettes side by side, seen from the front: ragged pale rim, darker middle, a few holes."""
+    rng = rng_for(name)
+    out = []
+    for k in range(count):
+        v, u = grid(size, size)
+        r, a = np.hypot(u - 0.5, v - 0.5)*2, np.arctan2(v - 0.5, u - 0.5)
+        n = noise(rng, size, size, [(4, 4), (9, 9)])
+        lobes = 0.70 + 0.13*np.sin(a*(5 + k) + rng.uniform(0, 6)) + 0.08*np.sin(a*(9 + 2*k) + rng.uniform(0, 6)) + 0.50*(n - 0.5)
+        mask = (r < lobes) & ~((n < 0.30) & (r > 0.22))
+        rim = np.clip(1 - (lobes - r)/0.28, 0, 1)
+        t = 0.26 + 0.42*rim + 0.55*(n - 0.5) + 0.14*(rng.random((size, size)) - 0.5) + 0.12*(v - 0.5)
+        out.append(cut(ramp(t, colours), mask))
+    return np.concatenate(out, axis=1)
+
+
+def beard(name, h, w, count, colours):
+    """`count` hanging tufts of beard lichen side by side: wandering threads from the top edge down, paler towards the ends."""
+    rng = rng_for(name)
+    img = np.zeros((h, w*count, 4)); y = np.arange(h)[::-1]/h                 # y: 0 at the top edge
+    img[..., :3] = ramp(np.repeat((0.25 + 0.55*y)[:, None], w*count, 1), colours)
+    for k in range(count):
+        for s in range(int(w*0.75)):
+            x = w*(0.5 + (rng.random() - 0.5)*0.75)
+            length = h*rng.uniform(0.45, 1.0)*(1 - 0.75*abs(x/w - 0.5)); shade = rng.uniform(-0.16, 0.16); drift = (x/w - 0.5)*0.10
+            for i in range(int(length)):
+                x += drift + rng.uniform(-0.45, 0.45)
+                xi = int(np.clip(x, 0, w - 1)); f = i/h
+                img[h - 1 - i, k*w + xi] = [*ramp(np.array([[0.22 + 0.62*f + shade]]), colours)[0, 0], 1]
+                if rng.random() < 0.35 and i < length*0.6 and xi + 1 < w: img[h - 1 - i, k*w + xi + 1] = [*ramp(np.array([[0.16 + 0.5*f + shade]]), colours)[0, 0], 1]
+    return img
+
+
+def leaf(name, h, w, colours, widest=0.35, point=0.9, vein=0.18):
+    """One blade, base at the bottom: `widest` = height of its widest part, a lighter mid rib, darker edges."""
+    rng = rng_for(name)
+    v, u = grid(h, w)
+    x = np.abs(u - 0.5)*2
+    half = np.where(v < widest, 0.45 + 0.55*np.sin(v/widest*np.pi/2), np.clip((1 - v)/(1 - widest), 0, 1)**point)
+    n = noise(rng, h, w, [(h/5, 2), (h/2.5, w/2)])
+    t = 0.38 + 0.18*v + vein*(x < 1.6/w) - 0.18*(x > half - 2.0/w) + 0.55*(n - 0.5) + 0.12*(u - 0.5)
+    return cut(ramp(t, colours), x <= half + 0.10*(n - 0.5))
+
+
+def frond(name, h, w, colours, pairs, tip=None, fwd=0.55):
+    """Fern frond, base at the bottom: `pairs` of leaflets sweeping forward from the rib. tip: optional ramp for the outer 40 %."""
+    rng = rng_for(name)
+    v, u = grid(h, w)
+    x = np.abs(u - 0.5)*2
+    env = np.clip(np.sin(np.clip(v*1.05 + 0.10, 0, 1)*np.pi)**0.75, 0, 1)*(1 - 0.35*v)      # outline: narrow foot, long point
+    s = v*pairs - x*fwd*pairs*w/h + 0.35*(u > 0.5)                                    # leaflets alternate left and right
+    phase, idx = s - np.floor(s), np.floor(s).astype(int)
+    jitter = rng.uniform(0.82, 1.08, 4*pairs)[(idx + pairs + (u > 0.5)*2*pairs) % (4*pairs)]
+    reach = x/np.maximum(env*jitter, 1e-3)
+    blade = (reach < 1) & (phase < 0.80 - 0.45*reach**1.6)
+    rib = (x < 1.3/w) & (v < 0.985)
+    n = noise(rng, h, w, [(h/6, w/6), (h/2.5, w/2.5)])
+    t = 0.26 + 0.40*phase + 0.22*reach + 0.45*(n - 0.5)
+    rgb = ramp(np.where(rib, 0.62, t), colours)
+    if tip is not None:
+        burnt = v + 0.35*(n - 0.5) + 0.12*x > 0.60
+        rgb = np.where(burnt[..., None], ramp(t + 0.12, tip), rgb)
+    return cut(rgb, blade | rib)
+
+
 def write_png(path, img):
-    """8-bit RGB PNG, no library needed; img row 0 is the bottom row."""
+    """8-bit RGB or RGBA PNG, no library needed; img row 0 is the bottom row."""
     px = (np.clip(img, 0, 1)*255 + 0.5).astype(np.uint8)[::-1]
     h, w = px.shape[:2]
     raw = b"".join(b"\0" + px[y].tobytes() for y in range(h))
@@ -141,5 +213,5 @@ def write_png(path, img):
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
     with open(path, "wb") as f:
-        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6 if img.shape[2] == 4 else 2, 0, 0, 0)) +
                 chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))

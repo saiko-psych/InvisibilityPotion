@@ -204,7 +204,12 @@ public static class AssetSetup
         if (imp == null) throw new Exception("No TextureImporter for " + path);
         imp.textureType = TextureImporterType.Default;
         imp.sRGBTexture = true;
-        imp.alphaSource = TextureImporterAlphaSource.None;
+        // Foliage cards carry the leaf shape in the alpha channel; keep its coverage in the mip levels or leaves thin out with distance.
+        var cutout = imp.DoesSourceTextureHaveAlpha();
+        imp.alphaSource = cutout ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
+        imp.alphaIsTransparency = false;                 // the cut-away texels already hold leaf colour
+        imp.mipMapsPreserveCoverage = cutout;
+        imp.alphaTestReferenceValue = 0.5f;
         imp.npotScale = TextureImporterNPOTScale.None;   // sizes follow the texel density, not powers of two
         imp.mipmapEnabled = true;                        // calms the texels at a distance
         imp.filterMode = FilterMode.Point;
@@ -268,6 +273,10 @@ public static class AssetSetup
                 mat.SetTexture("_EmissionMap", map != null ? map : pixel);
             }
             else mat.SetTexture("_EmissionMap", null);
+            // Cut-out cards (ingredients) are single quads: visible from both sides.
+            var cutout = (AssetImporter.GetAtPath(TextureDir + "/" + src.name + ".png") as TextureImporter)?.alphaSource == TextureImporterAlphaSource.FromInput;
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", cutout ? 0f : 2f);
+            mat.SetFloat("_Cutoff", 0.5f);
             mat.SetFloat("_Metallic", 0f);               // shine is painted; metal turned flat white or black in game light
             mat.SetFloat("_Glossiness", _roughness.TryGetValue(src.name, out var rough) ? Mathf.Clamp01(1f - rough) * 0.6f : 0.1f);
         }
@@ -289,6 +298,8 @@ public static class AssetSetup
                 if (!mat.HasProperty(prop)) throw new Exception("Stub shader lacks wind property " + prop + " (Assets/Shaders/JVLmock_Custom_Vegetation.shader)");
                 mat.SetFloat(prop, value);
             }
+            mat.SetFloat("_Cull", 0f);
+            mat.SetFloat("_Cutoff", 0.5f);
             wind = " wind " + string.Join(" ", Wind.Select(w => w.name + " " + mat.GetFloat(w.name)));
         }
         EditorUtility.SetDirty(mat);
