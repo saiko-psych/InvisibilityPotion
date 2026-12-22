@@ -773,3 +773,17 @@ high reading is not. Write every reading into the table of the run.
 | F. Server | dedicated server, one or two players walking through old Mountains/Ashlands zones for 60 min | server process RSS every 15 min (`ps -o rss= -p "$(pgrep -f '[v]alheim_server')"`), the `plants: retrofit N zones evaluated` summaries |
 
 - [ ] Run recorded (date, build, table above filled in); verdict PASS (no leak suspect), CONCERNS (a suspect with its step) or FAIL (the game slows down, errors repeat or memory keeps climbing)
+
+## 0.5.0 – new look (meads, bases, goggles, icons; not verified in game)
+
+Built without Unity and the game. First: `make unity-setup`, `make bundle` (commit the generated `.meta`, `.mat`, `.prefab` files and `InvisibilityPotion/Assets/ip_assets`), `make build`, `make run`. Do not run `make models` for this check: the committed FBX files and textures are the ones to test.
+
+- [ ] `build/unity-setup.log`: every `bottle_*`, `bowl_*` and goggles material says `pixel texture WxH`; no `Failed`, no missing `_EmissionMap`
+- [ ] Startup log: `assets: loaded 'ip_assets' ...`, `assets: shader check ...: 0 material(s) still had a JVLmock_ shader`; note the new bundle size
+- [ ] Meads on a table, held, dropped and on the item stand: hard square texels (not blurred), about as coarse as the item stand's wood; runes upright, readable and not mirrored; no seams or shifted texels
+- [ ] Brightness next to vanilla meads by day, at night and by a fire: not brighter or more colourful; silver reads as worn metal, neither white nor black
+- [ ] Mead bases on the Serving Tray and on the ground: brew level below the rim, swirl visible
+- [ ] Goggles I/II/III worn (`ip_give goggles 1..3`), from the front, the side and behind: lenses visible, nothing inside the head, the strap follows the head; III glimmers, it does not light up the face; also with long hair and a beard
+- [ ] The cork wisp still rises from each mead in its tier colour
+- [ ] Inventory icons of the nine items are lit and readable
+- [ ] Status icons in the HUD: T1, T2, T3, Veil Broken, Veil Cooldown (with the vanilla red cross) can be told apart, by day and at night

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- New look, closer to Valheim's own art: the meads, mead bases and veil goggles are remodelled with rounded, hand-made shapes and coarse pixel textures instead of flat colours.
+  - Meads: a green flask in a twine sling, a glazed stoneware jug with a leather strap, a dark violet flask in a cage of tarnished silver with runes cut into the belt.
+  - Mead bases: twine, leather and silver bindings, the stirred brew is painted.
+  - Goggles: the lenses are visible now (amber, ice, obsidian); worn silver instead of white; the Allfather's Eye glimmers like embers instead of glowing like neon.
+- New status icons, painted like the item art. The Veil Cooldown shows a grey flask, like the vanilla mead cooldowns.
+- Server and clients need the same 0.5.x version.
+
 ## 0.4.2
 
 - Smaller download: the DLL shrinks from 2.3 MB to 0.8 MB. The models no longer carry tangents (only normal-mapped materials read them, and none of this mod's materials has a normal map), use Unity's mesh compression and share five duplicate meshes. The separate Windows copy of the asset bundle is gone: meshes and materials are platform-neutral, and Jötunn swaps the placeholder shaders for Valheim's own on every platform. Windows players: if a model from this mod shows up pink, please report the `assets: shader check` line from `BepInEx/LogOutput.log`.

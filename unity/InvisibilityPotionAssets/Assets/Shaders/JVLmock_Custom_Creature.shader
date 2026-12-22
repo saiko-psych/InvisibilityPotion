@@ -7,6 +7,7 @@ Shader "JVLmock_Custom/Creature"
         _Color ("Color", Color) = (1,1,1,1)
         _MainTex ("Albedo", 2D) = "white" {}
         _EmissionColor ("Emission", Color) = (0,0,0,1)
+        _EmissionMap ("Emission map", 2D) = "white" {}
         _Glossiness ("Smoothness", Range(0,1)) = 0.2
         _Metallic ("Metallic", Range(0,1)) = 0
         _BumpMap ("Normal", 2D) = "bump" {}

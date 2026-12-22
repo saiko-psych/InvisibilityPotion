@@ -78,7 +78,7 @@ All namespaced `IP_*` (no collision with vanilla or other mods expected):
 ## 4. Network and config sync
 
 - `[NetworkCompatibility(EveryoneMustHaveMod, VersionStrictness.Minor)]`: Jötunn compares the mod lists at connect. Server and
-  every client need InvisibilityPotion with the **same major.minor** (0.4.x with 0.4.y is fine, 0.3 with 0.4 is refused). A
+  every client need InvisibilityPotion with the **same major.minor** (0.5.x with 0.5.y is fine, 0.4 with 0.5 is refused). A
   vanilla client cannot join a server running the mod, and a client with the mod cannot join a server without it.
 - Gameplay config (`[TierN]`, `[General]`, `[Plants]`, `[Goggles]`) is bound with `ConfigurationManagerAttributes.IsAdminOnly`:
   Jötunn's `SynchronizationManager` pushes the server values to clients on join and on change, and only admins (server
@@ -193,8 +193,8 @@ mismatch when major and minor are equal and the patch differs. So a **client wit
 refused**: the server logs `Mod version mismatch Jotunn: Server 2.30.0, Client 2.30.2` and `Disconnecting modded client with
 incompatible version message`, sends `Error` (incompatible version), and the client shows Jötunn's compatibility window. The
 same happens the other way round. Every player who joins the author's server needs Jötunn **2.30.0** exactly; players who
-already have 2.30.2 (installed by hand, by a mod manager or as another mod's dependency) must replace it with 2.30.0. InvisibilityPotion's own check is `Minor`, so 0.4.x
-clients join a 0.4.y server; only Jötunn's patch check is strict.
+already have 2.30.2 (installed by hand, by a mod manager or as another mod's dependency) must replace it with 2.30.0. InvisibilityPotion's own check is `Minor`, so 0.5.x
+clients join a 0.5.y server; only Jötunn's patch check is strict.
 
 Rebuilding against a newer Jötunn later: change `JotunnLib` in the csproj and the manifest dependency together, and rerun
 `scripts/server-setup.sh --jotunn <version>` on servers we manage.

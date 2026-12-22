@@ -14,10 +14,11 @@ import bpy, bmesh, json, math, os, random, sys
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import OUT, HERE, Builder as _Builder, basis, mat, empty, export_fbx, tri_count, write_log, reset, \
+from common import OUT, HERE, Builder as _Builder, basis, mat, empty, export_fbx, tri_count, write_log, reset, texture, \
     ground, light, camera, world, render, render_panels
+from textures import paint, rune, noise, ramp, cracks, rng_for
 
-PREVIEW = os.path.join(HERE, "preview-goggles-v4.png")
+PREVIEW = os.path.join(HERE, "preview-goggles-v5.png")
 REF = os.path.join(HERE, "ref")                    # vanilla reference meshes from the game (gitignored, never exported)
 FIT_JSON = os.path.join(HERE, "head_fit.json")     # measurements from the reference (committed; used when ref/ is absent)
 
@@ -37,41 +38,84 @@ MASK_CLEAR = 0.003            # T3 mask inner face off the smoothed head surface
 
 # Material table: name -> (colour RGBA, roughness, metallic, emission strength, alpha)
 MATS = {
-    # Tier I
-    "bronze":        ((0.42, 0.26, 0.12, 1), 0.55, 0.8, 0.0, 1.0),
-    "amber_lens":    ((0.88, 0.42, 0.02, 1), 0.15, 0.0, 0.0, 0.6),   # saturated resin amber
-    "rough_leather": ((0.26, 0.16, 0.09, 1), 0.9, 0.0, 0.0, 1.0),
-    "wood":          ((0.33, 0.22, 0.12, 1), 0.85, 0.0, 0.0, 1.0),
-    "twine":         ((0.50, 0.42, 0.28, 1), 0.95, 0.0, 0.0, 1.0),
+    # Tier I. The colours are preview tints; the look comes from the pixel textures below.
+    "bronze":        ((0.30, 0.19, 0.09, 1), 0.6, 0.0, 0.0),
+    "amber_glass":   ((0.60, 0.30, 0.04, 1), 0.3, 0.0, 0.25),        # opaque painted lens: the see-through one vanished in game
+    "rough_leather": ((0.20, 0.12, 0.07, 1), 0.9, 0.0, 0.0),
+    "wood":          ((0.28, 0.18, 0.10, 1), 0.9, 0.0, 0.0),
+    "twine":         ((0.40, 0.32, 0.20, 1), 0.95, 0.0, 0.0),
     # Tier II
-    "silver":        ((0.72, 0.74, 0.78, 1), 0.22, 0.95, 0.0, 1.0),
-    "crystal_lens":  ((0.30, 0.72, 1.00, 1), 0.08, 0.0, 0.0, 0.6),   # saturated ice-blue crystal
-    "dark_leather":  ((0.12, 0.11, 0.11, 1), 0.75, 0.0, 0.0, 1.0),
-    "wolf_pelt":     ((0.60, 0.58, 0.54, 1), 0.95, 0.0, 0.0, 1.0),
-    "frost_crystal": ((0.62, 0.82, 0.95, 1), 0.15, 0.0, 0.35, 0.85),
+    "silver":        ((0.42, 0.42, 0.44, 1), 0.5, 0.0, 0.0),
+    "crystal_glass": ((0.25, 0.48, 0.62, 1), 0.3, 0.0, 0.2),
+    "dark_leather":  ((0.10, 0.08, 0.07, 1), 0.9, 0.0, 0.0),
+    "wolf_pelt":     ((0.42, 0.39, 0.35, 1), 0.95, 0.0, 0.0),
+    "frost_crystal": ((0.45, 0.62, 0.72, 1), 0.3, 0.0, 0.15),
     # Tier III
-    "flametal":      ((0.07, 0.065, 0.07, 1), 0.35, 0.9, 0.0, 1.0),
-    "obsidian_lens": ((0.03, 0.02, 0.05, 1), 0.05, 0.0, 0.0, 0.88),
-    "ember_rim":     ((0.90, 0.24, 0.03, 1), 0.5, 0.0, 1.5, 1.0),
-    "rune_inlay":    ((0.80, 0.22, 0.04, 1), 0.5, 0.0, 1.2, 1.0),
-    "black_leather": ((0.06, 0.05, 0.05, 1), 0.7, 0.0, 0.0, 1.0),
-    "chain":         ((0.20, 0.19, 0.20, 1), 0.4, 0.9, 0.0, 1.0),
+    "flametal":      ((0.07, 0.06, 0.06, 1), 0.6, 0.0, 1.6),         # emission: only the painted cracks (flametal_e)
+    "obsidian_glass": ((0.10, 0.06, 0.10, 1), 0.25, 0.0, 1.0),
+    "flametal_rune": ((0.10, 0.08, 0.08, 1), 0.6, 0.0, 1.6),
+    "black_leather": ((0.05, 0.045, 0.045, 1), 0.85, 0.0, 0.0),
+    "chain":         ((0.20, 0.19, 0.19, 1), 0.5, 0.0, 0.0),
 }
 
-T1 = dict(rim_segs=10, rim_r=(0.025, 0.0325), rim_depth=0.016, jitter=0.04, strap_w=0.024, strap_th=0.004,
+SMOOTH = 40              # degrees: rounder edges are shaded smooth
+DENSITY = 250            # texels per metre: 4 mm per texel, worn at x1
+
+# Colour ramps, dark to light, sRGB
+BRONZE = [(0.17, 0.11, 0.07), (0.31, 0.20, 0.11), (0.47, 0.32, 0.17), (0.64, 0.47, 0.26), (0.78, 0.63, 0.39)]
+AMBER = [(0.17, 0.08, 0.03), (0.30, 0.15, 0.04), (0.45, 0.24, 0.06), (0.62, 0.38, 0.11), (0.80, 0.58, 0.25)]
+LEATHER = [(0.17, 0.10, 0.06), (0.27, 0.17, 0.10), (0.39, 0.26, 0.15), (0.50, 0.35, 0.22)]
+WOOD = [(0.24, 0.16, 0.10), (0.37, 0.25, 0.16), (0.50, 0.35, 0.23), (0.60, 0.45, 0.31)]
+TWINE = [(0.26, 0.19, 0.11), (0.45, 0.35, 0.21), (0.62, 0.52, 0.35)]
+SILVER = [(0.13, 0.13, 0.15), (0.23, 0.23, 0.25), (0.34, 0.34, 0.36), (0.47, 0.47, 0.47), (0.64, 0.63, 0.60)]
+ICE = [(0.08, 0.13, 0.18), (0.14, 0.23, 0.30), (0.23, 0.36, 0.43), (0.37, 0.51, 0.56), (0.60, 0.72, 0.74)]
+DARK_LEATHER = [(0.10, 0.08, 0.07), (0.17, 0.13, 0.11), (0.25, 0.20, 0.17), (0.35, 0.29, 0.25)]
+PELT = [(0.20, 0.18, 0.17), (0.34, 0.31, 0.28), (0.50, 0.46, 0.41), (0.68, 0.64, 0.57)]
+FLAMETAL = [(0.07, 0.06, 0.06), (0.13, 0.11, 0.11), (0.21, 0.18, 0.17), (0.33, 0.28, 0.26)]
+EMBER = [(0.35, 0.07, 0.01), (0.80, 0.27, 0.04), (1.0, 0.62, 0.20)]
+OBSIDIAN = [(0.05, 0.03, 0.05), (0.10, 0.06, 0.09), (0.17, 0.10, 0.14), (0.30, 0.18, 0.20), (0.52, 0.36, 0.33)]
+
+
+def textures():
+    import numpy as np
+    tx = lambda n, kind, h, w, c, d=DENSITY, **o: texture(n, paint(n, kind, h, w, c, **o), d)
+    tx("bronze", "metal", 12, 32, BRONZE); tx("rough_leather", "leather", 7, 64, LEATHER); tx("wood", "wood", 12, 16, WOOD); tx("twine", "twine", 6, 12, TWINE, DENSITY*1.5)
+    tx("silver", "silver", 9, 32, SILVER); tx("dark_leather", "leather", 6, 64, DARK_LEATHER); tx("wolf_pelt", "fur", 10, 48, PELT, DENSITY*1.3); tx("frost_crystal", "plain", 10, 10, ICE[1:])
+    tx("black_leather", "leather", 6, 64, FLAMETAL); tx("chain", "metal", 6, 12, SILVER[:4])
+    amber = paint("amber_glass", "disc", 18, 18, AMBER, light=True)
+    for x, y in ((11, 9), (12, 9), (12, 10), (13, 11)): amber[y, x] = (0.22, 0.10, 0.03)                 # a fir needle caught in the resin
+    texture("amber_glass", amber)
+    ice = paint("crystal_glass", "disc", 18, 18, ICE, light=True)
+    for x, y in ((8, 3), (9, 4), (9, 5), (10, 6), (11, 7), (11, 8), (12, 9), (13, 10), (13, 11), (12, 6), (13, 5)): ice[y, x] = (0.52, 0.66, 0.70)   # one frozen crack
+    texture("crystal_glass", ice)
+    texture("flametal", paint("flametal", "metal", 40, 40, FLAMETAL), DENSITY, cracks("flametal_e", 40, 40, EMBER, 0.020, (5, 5), 0.36))
+    ob = paint("obsidian_glass", "disc", 20, 20, OBSIDIAN, light=True)
+    v, u = np.mgrid[0:20, 0:20]; r = np.hypot(u - 9.5, v - 9.5)
+    n = noise(rng_for("obsidian_e"), 20, 20, [(5, 5), (9, 9)])
+    glow = ramp(np.clip(0.42 - np.abs(r - 8.9)/2.0 + 2.4*(n - 0.5), 0, 1)*(r > 7.2), [(0, 0, 0)] + EMBER, 6)    # embers glimmer unevenly round the edge
+    glow += ramp(np.exp(-((r - 0.0)/2.2)**2)*0.40, [(0, 0, 0)] + EMBER, 6)*(r < 2.4)[..., None]               # and deep in the middle
+    texture("obsidian_glass", ob, DENSITY, glow)
+    plate = paint("flametal_rune", "metal", 16, 16, FLAMETAL[1:]); mark = np.zeros((16, 16, 3))
+    rune(plate, "ansuz", 0.5, 0.5, 6, (0.24, 0.07, 0.03), None, 2); rune(mark, "ansuz", 0.5, 0.5, 6, (0.42, 0.13, 0.03), None, 2)
+    for y, x in ((4, 6), (9, 7), (10, 10), (12, 6)): mark[y, x] = np.where(mark[y, x].any(), np.array((0.80, 0.33, 0.08)), 0)          # a few hotter spots
+    texture("flametal_rune", plate, DENSITY, mark)
+
+T1 = dict(rim_segs=12, rim_r=(0.025, 0.0335), rim_depth=0.016, jitter=0.035, strap_w=0.024, strap_th=0.004,
           lens_r=0.0285, lens_dome=0.0035, lens_back=0.0015,   # lens 0.057 m, 3.5 mm proud of the rim
           clamps=(35, 150, 265), buckle_at=-7)                               # clamp angles (deg), buckle strap point
 T2 = dict(rim_segs=14, rim_r=(0.0255, 0.0315), rim_depth=0.012, bezel_r=0.0335, strap_w=0.018, strap_th=0.003,
-          fur_tufts=40, fur_len=0.022,
+          fur_tufts=26, fur_len=0.020,
           lens_r=0.0285, lens_dome=0.0035, lens_back=0.0015,
           clamps=(60, 180, 300), buckle_at=-7)
 T3 = dict(mask_span=(-150, -30), mask_z=(-0.034, 0.040), mask_th=0.005,
           lens_r=0.030, strap_w=0.02, strap_th=0.004,
           plates=(6, 32, 58), plate_len=0.022, rivets=2,     # plate positions: degrees back from each mask edge
-          rune_z=0.032, rune_h=0.011, crest_w=0.016, crest_h=0.018)   # crest plate + Ansuz mark on the brow centre
+          rune_z=0.032, rune_h=0.011, crest_w=0.019, crest_h=0.022)   # crest plate + Ansuz mark on the brow centre
 # =============================================================================
 
+ONE_EYED = os.environ.get("IP_T3", "") == "one-eyed"     # design variant: Odin's lost eye closed by a riveted rune plate
 scene = reset()
+textures()
 
 def Builder(rng=None):
     return _Builder(MATS, rng)
@@ -196,9 +240,10 @@ def lens(B, c, fwd, r, dome, back, segs, m):
     ax, u, w = basis(fwd); c = Vector(c)
     rim = [B.v(c + r*(math.cos(2*math.pi*k/segs)*u + math.sin(2*math.pi*k/segs)*w)) for k in range(segs)]
     front, rear = B.v(c + ax*dome), B.v(c - ax*back)
+    at = lambda k: (0.5 + 0.5*(rim[k].co - c).dot(Vector((1, 0, 0)))/r, 0.5 + 0.5*(rim[k].co - c).dot(Vector((0, 0, 1)))/r)
     for k in range(segs):
         j = (k+1) % segs
-        B.face([rim[k], rim[j], front], m); B.face([rim[j], rim[k], rear], m)
+        B.face([rim[k], rim[j], front], m, [at(k), at(j), (0.5, 0.5)]); B.face([rim[j], rim[k], rear], m, [at(j), at(k), (0.5, 0.5)])
 
 def clamps(B, c, fwd, r_in, r_out, depth, angles, m, rivet_m, rng=None):
     """Clamp straps over the rim front at the given angles, each with a domed rivet."""
@@ -229,7 +274,7 @@ def watchman(rng):
         c, fwd, M = rim_frame(sx, ez, r_out, t["rim_depth"])
         ends[sx] = c + M @ Vector((sx*(r_out + 0.014), 0.024, 0))
         B.ring(c, fwd, r_in, r_out, t["rim_depth"], t["rim_segs"], "bronze", t["jitter"], rot=rng.uniform(0, 1))
-        lens(B, c + fwd*(t["rim_depth"]/2 + 0.0005), fwd, t["lens_r"], t["lens_dome"], t["lens_back"], t["rim_segs"], "amber_lens")
+        lens(B, c + fwd*(t["rim_depth"]/2 + 0.0005), fwd, t["lens_r"], t["lens_dome"], t["lens_back"], t["rim_segs"], "amber_glass")
         clamps(B, c, fwd, r_in, r_out, t["rim_depth"], [a if sx > 0 else 180 - a for a in t["clamps"]], "bronze", "bronze")
         # rough wood block at the temple, riveted between rim and strap
         B.box(c + M @ Vector((sx*(r_out + 0.007), 0.010, 0.0)), M @ Vector((0.016, 0, 0)), M @ Vector((0, 0.03, 0)),
@@ -252,7 +297,7 @@ def watchman(rng):
     for i in (2, len(pts)-3):
         p = pts[i]; tng = (pts[i+1] - pts[i-1]).normalized()
         B.ribbon([p - tng*0.003, p + tng*0.003], t["strap_w"]*1.12, t["strap_th"]*2.2, "twine")
-    return B.finish("goggles_t1")
+    return B.finish("goggles_t1", smooth=SMOOTH)
 
 # ---------------------------------------------------------------- Tier II
 def mimir(rng):
@@ -265,14 +310,16 @@ def mimir(rng):
         inner[sx] = c + M @ Vector((-sx*r_out*0.8, -t["rim_depth"]/2, 0.012))
         B.ring(c, fwd, r_in, r_out, t["rim_depth"], t["rim_segs"], "silver")
         B.ring(c + fwd*0.004, fwd, r_out - 0.001, t["bezel_r"], 0.004, t["rim_segs"], "silver")   # raised bezel
-        lens(B, c + fwd*(t["rim_depth"]/2 + 0.0005), fwd, t["lens_r"], t["lens_dome"], t["lens_back"], t["rim_segs"], "crystal_lens")
+        lens(B, c + fwd*(t["rim_depth"]/2 + 0.0005), fwd, t["lens_r"], t["lens_dome"], t["lens_back"], t["rim_segs"], "crystal_glass")
         clamps(B, c, fwd, r_in, t["bezel_r"], t["rim_depth"], [a if sx > 0 else 180 - a for a in t["clamps"]], "silver", "frost_crystal")
         # silver temple arm from rim to strap, with a frost shard sweeping back and up
         side = M @ Vector((sx*(r_out + 0.010), 0.004, 0.004))
         B.tube([c + M @ Vector((sx*r_out*0.9, 0.0, 0.004)), c + side, c + M @ Vector((sx*(r_out + 0.022), 0.018, 0.002))],
                [0.004, 0.0045, 0.004], 6, "silver")
-        B.bipyramid(c + side + M @ Vector((sx*0.004, 0.006, 0.012)), M @ Vector((sx*0.35, 0.8, 0.75)), 0.006, 0.040, 0.008, 6, "frost_crystal")
-        B.bipyramid(c + side + M @ Vector((sx*0.006, 0.010, 0.004)), M @ Vector((sx*0.6, 0.9, 0.2)), 0.004, 0.024, 0.006, 5, "frost_crystal")
+        # a stub of three raw frost crystals growing on the temple arm
+        for q, ax_, rr, h in (((0.003, 0.006, 0.006), (0.25, 0.35, 1.0), 0.0062, 0.019), ((0.004, 0.013, 0.005), (0.45, 0.9, 0.8), 0.0050, 0.014),
+                              ((0.004, 0.000, 0.005), (0.5, -0.45, 0.8), 0.0042, 0.011)):
+            B.bipyramid(c + side + M @ Vector((sx*q[0], q[1], q[2])), M @ Vector((sx*ax_[0], ax_[1], ax_[2])), rr, h, 0.007, 6, "frost_crystal")
     # silver bridge: a high arch with a small frost crystal set in the middle
     bz = ez + 0.014; by = min(face_y(0, bz) - 0.004, inner[-1].y, inner[1].y)   # arch rests on the nose bridge
     B.tube([inner[-1], (0, by, bz), inner[1]], [0.0032, 0.0036, 0.0032], 6, "silver")
@@ -293,10 +340,11 @@ def mimir(rng):
         outv = Vector((p.x, p.y - FIT["cy"], 0)).normalized()
         L = t["fur_len"]*rng.uniform(0.7, 1.15)
         tip = p + Vector((0, 0, L*0.45)) + outv*L*0.6 + Vector((0, L*0.45, 0)) + tng*rng.uniform(-0.25, 0.25)*L  # brushed back
-        r = 0.0075
+        r = 0.0105
         base = [p + tng*r, p + outv*r*0.8, p - tng*r, p - outv*r*0.2]   # inner corner stays outside the head
-        for k in range(4): B.face([base[k], base[(k+1) % 4], tip], "wolf_pelt")
-    return B.finish("goggles_t2")
+        cu = i*7 % 48/48; w_ = 5/48
+        for k in range(4): B.face([base[k], base[(k+1) % 4], tip], "wolf_pelt", [(cu, 0.05), (cu + w_, 0.05), (cu + w_/2, 0.98)])
+    return B.finish("goggles_t2", smooth=SMOOTH)
 
 # ---------------------------------------------------------------- Tier III
 def allfather(rng):
@@ -378,23 +426,26 @@ def allfather(rng):
     def conform_disc(c_th, cz, r, h, dome, segs, m):
         rim = [B.v(surf(c_th, cz, r*math.cos(2*math.pi*k/segs), r*math.sin(2*math.pi*k/segs), h)) for k in range(segs)]
         mid = B.v(surf(c_th, cz, 0, 0, h + dome))
-        for k in range(segs): B.face([rim[k], rim[(k+1) % segs], mid], m)
+        at = lambda k: (0.5 + 0.5*math.cos(2*math.pi*k/segs), 0.5 + 0.5*math.sin(2*math.pi*k/segs))
+        for k in range(segs): B.face([rim[k], rim[(k+1) % segs], mid], m, [at(k), at(k + 1), (0.5, 0.5)])
     # both eyes: obsidian lens in a raised flametal bezel with an ember rim, all following the mask round the temple
     lr = t["lens_r"]
     for sx in (-1, 1):
         c_th = mask_th_at(sx*EX, 0.002)
-        conform_ring(c_th, 0.002, lr - 0.001, lr + 0.007, -0.002, 0.008, 12, "flametal")
-        conform_ring(c_th, 0.002, lr - 0.0015, lr + 0.0005, 0.007, 0.0095, 12, "ember_rim")
-        conform_disc(c_th, 0.002, lr, 0.0075, 0.003, 12, "obsidian_lens")
-    # small flametal crest plate in the brow V carrying an Ansuz mark (stave + two branches) in ember inlay
+        conform_ring(c_th, 0.002, lr - 0.002, lr + 0.007, -0.002, 0.0085, 14, "flametal")
+        if sx > 0 and ONE_EYED:                                    # the wearer's left eye: plate, four rivets
+            conform_disc(c_th, 0.002, lr, 0.0070, 0.0035, 14, "flametal_rune")
+            for a in (45, 135, 225, 315):
+                q = surf(c_th, 0.002, lr*0.78*math.cos(math.radians(a)), lr*0.78*math.sin(math.radians(a)), 0.0085)
+                B.disc(q, on_mask_th(c_th, 0.002, 0)[1], 0.0026, 5, "chain", dome=0.0022)
+        else: conform_disc(c_th, 0.002, lr, 0.0070, 0.0035, 14, "obsidian_glass")
+    # small riveted crest plate in the brow V carrying an Ansuz rune (painted, glowing faintly)
     c, nrm = on_mask(0.0, t["rune_z"], 0.0)
-    c = c + nrm*0.0005
-    up = Vector((0, 0, 1)); rt = up.cross(nrm).normalized()
-    B.box(c + nrm*0.0015, rt*t["crest_w"], up*t["crest_h"], nrm*0.003, "flametal")
-    c = c + nrm*0.003
-    h = t["rune_h"]/2
-    B.strokes(c, nrm, (0, 0, 1), [((-0.0025, -h), (-0.0025, h)), ((-0.0025, h), (0.0035, h*0.35)),
-                                  ((-0.0025, h*0.25), (0.0035, -h*0.4))], 0.0018, 0.0012, "rune_inlay")
+    up = Vector((0, 0, 1)); rt = up.cross(nrm).normalized(); c = c + nrm*0.0035
+    q = [c + rt*sx_*t["crest_w"]/2 + up*sy*t["crest_h"]/2 for sx_, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    b = [p - nrm*0.004 for p in q]; q = [B.v(p) for p in q]; b = [B.v(p) for p in b]
+    B.face(q, "flametal_rune", [(0.08, 0), (0.92, 0), (0.92, 1), (0.08, 1)])
+    for k in range(4): B.face([b[k], b[(k+1) % 4], q[(k+1) % 4], q[k]], "flametal")
     # black leather strap: starts under the mask edges (hidden), hugs the head round the back; riveted plates
     off = STRAP_OFF + t["strap_th"]/2
     pts = strap_path(th1 - 8, th0 + 360 + 8, off, 26)
@@ -410,7 +461,7 @@ def allfather(rng):
             for k in range(t["rivets"]):
                 q = pc + tng*L*(0.3 if k else -0.3) + out*0.0015
                 B.disc(q, out, 0.0022, 5, "chain", dome=0.0018)
-    return B.finish("goggles_t3")
+    return B.finish("goggles_t3", smooth=SMOOTH)
 
 # ---------------------------------------------------------------- build + export
 models = {}
@@ -462,13 +513,14 @@ for k, ob in models.items():
 write_log("goggles", log)
 
 # ---- preview: the goggles on the exported head (front row, 3/4 row); proxy head from head_fit.json without ref/ ----
-head_mat = mat("head_ref", (0.42, 0.42, 0.44, 1), rough=0.8)
+head_mat = mat("head_ref", (0.36, 0.22, 0.15, 1), rough=0.9)
 if REF_BODY:
     head = REF_BODY; REF_HELM.hide_render = True; REF_HELM.hide_viewport = True
     head.data.materials.clear(); head.data.materials.append(head_mat)
 else:                                           # proxy: rings from the measured polar table
     hb = bmesh.new(); rings = []
-    for h in FIT["heights"]:
+    for h, rr in zip(FIT["heights"], FIT["radii"]):
+        if sum(1 for r in rr if r == 0.05) > 12: continue          # rays above the skull missed: not a measured ring
         rings.append([hb.verts.new((math.cos(math.radians(a))*r, FIT["cy"] + math.sin(math.radians(a))*r, h))
                       for a, r in zip(FIT["angles"], FIT["radii"][FIT["heights"].index(h)])])
     for a_, b_ in zip(rings, rings[1:]):
@@ -481,8 +533,8 @@ lights = [light("key", 'AREA', (-0.5, -0.8, 0.6), 14, (1.0, 0.88, 0.75), 0.8, tg
           light("fill", 'AREA', (0.8, -0.6, 0.2), 4, (0.75, 0.82, 1.0), 1.0, tgt),
           light("rim", 'AREA', (0.2, 0.8, 0.6), 10, (1.0, 0.9, 0.8), 0.8, tgt)]
 world((0.16, 0.155, 0.15, 1))
-cams = [((0.0, -0.62, 0.05), (0.0, -0.02, 0.005), 55), ((0.47, -0.40, 0.10), (0.0, 0.0, 0.0), 55),
-        ((0.60, -0.06, 0.02), (0.0, -0.06, 0.005), 70)]                     # front, 3/4, side (fit check)
-render_panels([dict(height=420, panels=[dict(width=w, cam=cam, show=[head, ob] + lights)
+cams = [((0.0, -0.62, 0.05), (0.0, -0.02, 0.008), 82), ((0.47, -0.40, 0.10), (0.0, -0.01, 0.006), 82),
+        ((0.60, -0.06, 0.02), (0.0, -0.02, 0.008), 76)]                     # front, 3/4, side (fit check)
+render_panels([dict(height=300, panels=[dict(width=w, cam=cam, show=[head, ob] + lights)
                                         for w, ob in zip((427, 427, 426), models.values())]) for cam in cams],
-              "preview-goggles.png", PREVIEW, "goggles.blend")
+              "preview-goggles.png", None if ONE_EYED else PREVIEW, "goggles.blend")

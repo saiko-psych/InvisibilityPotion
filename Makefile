@@ -111,7 +111,7 @@ bundle: ## Build the asset bundle headless (TARGET=linux|windows) and copy it to
 # Blender models (see tools/blender/README.md). SKIP_BLENDER=1 only copies what tools/blender/out/ already holds.
 BLENDER ?= blender
 SKIP_BLENDER ?=
-models: ## Run every tools/blender/make_*.py headless, then copy tools/blender/out/*.fbx into the Unity project
+models: ## Run every tools/blender/make_*.py headless, then copy the FBX files and pixel textures into the Unity project
 	@mkdir -p build
 	@if [ "$(SKIP_BLENDER)" != "1" ]; then \
 		for s in tools/blender/make_*.py; do echo "== $$s"; "$(BLENDER)" -b --python-exit-code 1 --python "$$s" > "build/blender-$$(basename $$s .py).log" 2>&1 \
@@ -119,4 +119,6 @@ models: ## Run every tools/blender/make_*.py headless, then copy tools/blender/o
 	@mkdir -p "$(UNITY_PROJECT)/Assets/Models"
 	@ls tools/blender/out/*.fbx > /dev/null 2>&1 || { echo "no FBX in tools/blender/out/"; exit 1; }
 	cp tools/blender/out/*.fbx "$(UNITY_PROJECT)/Assets/Models/"
+	@mkdir -p "$(UNITY_PROJECT)/Assets/Textures"
+	@if ls tools/blender/out/textures/*.png > /dev/null 2>&1; then cp tools/blender/out/textures/*.png "$(UNITY_PROJECT)/Assets/Textures/"; fi
 	@ls "$(UNITY_PROJECT)/Assets/Models/"*.fbx | wc -l | xargs echo "FBX files in Assets/Models:"

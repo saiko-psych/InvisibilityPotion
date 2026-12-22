@@ -1,20 +1,27 @@
 """Shared helpers for the procedural asset scripts (Blender 5.2, run headless with `blender -b --python <script>`).
 
 Conventions (spec 2026-10-02-plan4-assets-design.md section 5.1):
-- Blender is Z-up; every FBX is exported Y-up, 1 unit = 1 m, flat shaded, the root object's transform zeroed.
+- Blender is Z-up; every FBX is exported Y-up, 1 unit = 1 m, the root object's transform zeroed. Shading is flat unless
+  finish(smooth=angle) is used (0.5.0 style: soft shapes, hard edges only above the angle).
 - Pivot per asset: bottles, bowls and plants at the base, goggles at the head centre.
 - Anchor empties (`MistAnchor`, `PickAnchor`, `EmberAnchor`, `attach`) live in the .blend under unique temporary
   names and are renamed to their exact name only while their own FBX is written, so no `.001` suffix can leak.
 - Materials are named exactly as the Unity `.mat` files; a material table entry is
   (colour RGBA, roughness, metallic, emission strength[, alpha]).
+- A material registered with texture() gets a pixel texture (textures.py): out/textures/<material>.png, copied to Unity by
+  `make models`, where AssetSetup finds it by name; <material>_e.png is its emission map.
 """
 import bpy, bmesh, math, os, shutil
 from mathutils import Vector
+from textures import write_png
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out")            # FBX, raw renders, .blend, logs (gitignored)
-os.makedirs(OUT, exist_ok=True)
+TEX_OUT = os.path.join(OUT, "textures")
+os.makedirs(TEX_OUT, exist_ok=True)
 
+ENGINE = os.environ.get("IP_RENDER", "EEVEE")    # IP_RENDER=CYCLES renders on the CPU (no display or GPU needed)
+SAMPLES = int(os.environ.get("IP_SAMPLES", "32"))
 ANCHOR_KEY = "anchor_name"                 # custom property holding an empty's exact export name
 
 
@@ -22,6 +29,19 @@ def reset():
     """Empty factory scene; returns it."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     return bpy.context.scene
+
+
+# ---------------------------------------------------------------- textures
+TEXTURES = {}                              # material name -> dict(path, size=(w, h), density, emission)
+
+
+def texture(name, img, density=100.0, emission=None):
+    """Give material `name` a pixel texture (array from textures.paint). density: texels per metre for faces without explicit
+    UVs (projected along their dominant axis). emission: optional array of the same kind for <name>_e.png."""
+    path = os.path.join(TEX_OUT, name + ".png"); write_png(path, img)
+    e = None
+    if emission is not None: e = os.path.join(TEX_OUT, name + "_e.png"); write_png(e, emission)
+    TEXTURES[name] = dict(path=path, size=(img.shape[1], img.shape[0]), density=density, emission=e)
 
 
 # ---------------------------------------------------------------- materials
@@ -37,9 +57,18 @@ def mat(name, color, alpha=1.0, rough=0.55, metal=0.0, emit=0.0):
     if emit:
         b.inputs["Emission Color"].default_value = color
         b.inputs["Emission Strength"].default_value = emit
+    t = TEXTURES.get(name)
+    if t:
+        def node(path):
+            n = m.node_tree.nodes.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(path); n.interpolation = 'Closest'
+            return n.outputs["Color"]
+        c = node(t["path"]); m.node_tree.links.new(c, b.inputs["Base Color"])
+        if emit: m.node_tree.links.new(node(t["emission"]) if t["emission"] else c, b.inputs["Emission Color"])
     m.diffuse_color = color
     m.use_backface_culling = False
-    if alpha < 1: m.surface_render_method = 'BLENDED'
+    if alpha < 1:
+        if hasattr(m, "surface_render_method"): m.surface_render_method = 'BLENDED'
+        else: m.blend_method = 'BLEND'                       # before Blender 4.2
     return m
 
 
@@ -85,6 +114,7 @@ class Builder:
     """One bmesh with named material slots; `mats` is the material table used by finish()."""
     def __init__(self, mats, rng=None):
         self.bm = bmesh.new(); self.slots = []; self.mats = mats; self.rng = rng
+        self.uvs = {}                      # face -> {vertex: (u, v)}; faces without an entry are projected in finish()
 
     def mi(self, name):
         if name not in self.slots: self.slots.append(name)
@@ -92,17 +122,31 @@ class Builder:
 
     def v(self, co): return self.bm.verts.new(co)
 
-    def face(self, vs, m):
+    def face(self, vs, m, uv=None):
+        """uv: optional list of (u, v) per vertex, same order as vs."""
         try:
-            f = self.bm.faces.new([x if isinstance(x, bmesh.types.BMVert) else self.v(x) for x in vs])
-            f.material_index = self.mi(m); return f
+            vs = [x if isinstance(x, bmesh.types.BMVert) else self.v(x) for x in vs]
+            f = self.bm.faces.new(vs)
+            f.material_index = self.mi(m)
+            if uv: self.uvs[f] = dict(zip(vs, uv))
+            return f
         except ValueError: return None
 
-    def bridge(self, a, b, m, closed=True):
+    def bridge(self, a, b, m, closed=True, uv=None):
+        """uv: optional (v of ring a, v of ring b, u scale); u runs 0..scale along the rings."""
         n = len(a)
         for k in range(n if closed else n-1):
             j = (k+1) % n
-            self.face([a[k], a[j], b[j], b[k]], m)
+            q = None
+            if uv:
+                u0, u1 = uv[2]*k/n, uv[2]*(k+1)/n
+                q = [(u0, uv[0]), (u1, uv[0]), (u1, uv[1]), (u0, uv[1])]
+            self.face([a[k], a[j], b[j], b[k]], m, q)
+
+    def texels(self, m):
+        """(texels per metre / width, texels per metre / height) of material m: metres to uv; (1, 1) without a texture."""
+        t = TEXTURES.get(m)
+        return (t["density"]/t["size"][0], t["density"]/t["size"][1]) if t else (1.0, 1.0)
 
     def tube(self, pts, radii, sides, mats, cap=False):
         """Tube along pts. radius 0 -> single tip vertex. mats: name or one name per segment."""
@@ -121,21 +165,28 @@ class Builder:
             if r <= 0: rings.append([self.v(p)])
             else: rings.append([self.v(p + r*(math.cos(2*math.pi*k/sides)*n + math.sin(2*math.pi*k/sides)*b))
                                 for k in range(sides)])
+        run = 0.0
         for s, (a, c) in enumerate(zip(rings, rings[1:])):
+            L = (pts[s+1] - pts[s]).length
+            su, sv = self.texels(mats[s])
+            girth = 2*math.pi*max(radii)*sv                       # the strand runs along u, the girth along v
             for k in range(sides):
                 j = (k+1) % sides
-                if len(c) == 1: vs = [a[k], a[j], c[0]]
-                elif len(a) == 1: vs = [a[0], c[j], c[k]]
-                else: vs = [a[k], a[j], c[j], c[k]]
-                self.face(vs, mats[s])
+                u0, u1, v0, v1 = run*su, (run + L)*su, girth*k/sides, girth*(k+1)/sides
+                if len(c) == 1: vs, q = [a[k], a[j], c[0]], [(u0, v0), (u0, v1), (u1, v0)]
+                elif len(a) == 1: vs, q = [a[0], c[j], c[k]], [(u0, v0), (u1, v1), (u1, v0)]
+                else: vs, q = [a[k], a[j], c[j], c[k]], [(u0, v0), (u0, v1), (u1, v1), (u1, v0)]
+                self.face(vs, mats[s], q)
+            run += L
         if cap and len(rings[-1]) > 2: self.face(rings[-1], mats[-1])
         return rings
 
-    def lathe(self, profile, mats, segs, jitter=0.0, rng=None, rot=0.0, z_jitter=0.0):
+    def lathe(self, profile, mats, segs, jitter=0.0, rng=None, rot=0.0, z_jitter=0.0, urep=1.0, wobble=0.0):
         """Surface of revolution around Z. profile: (radius, height[, twist]) bottom -> top; radius 0 = pole vertex;
         twist (in segment steps, e.g. 0.5) rotates that ring so the band to its neighbours becomes triangles
         (cut-glass facets). mats: name, one name per band, or a callable (band, column) -> name.
-        jitter scales each ring's radius by 1 +- jitter. Returns the rings (lists of BMVerts)."""
+        jitter scales each ring's radius by 1 +- jitter, wobble each vertex's. UVs: u runs `urep` times round, v runs 0..1 along
+        the profile over the bands of each material. Returns the rings (lists of BMVerts)."""
         rings = []
         step = 2*math.pi/segs
         for p in profile:
@@ -147,20 +198,31 @@ class Builder:
             for i in range(segs):
                 a = rot + (i + tw)*step
                 dz = rng.uniform(-z_jitter, z_jitter) if rng and z_jitter else 0.0
-                ring.append(self.v((r*k*math.cos(a), r*k*math.sin(a), z + dz)))
+                kk = k*(1 + (rng.uniform(-wobble, wobble) if rng and wobble else 0))
+                ring.append(self.v((r*kk*math.cos(a), r*kk*math.sin(a), z + dz)))
             rings.append(ring)
         tws = [(p[2] if len(p) > 2 else 0.0) for p in profile]
+        way = [0.0]
+        for p, q in zip(profile, profile[1:]): way.append(way[-1] + math.hypot(p[0] - q[0], p[1] - q[1]))
+        name = lambda bi, i: mats if isinstance(mats, str) else (mats(bi, i) if callable(mats) else mats[bi])
+        span = {}
+        for bi in range(len(profile) - 1):
+            for i in range(segs):
+                lo, hi = span.get(name(bi, i), (1e9, -1e9)); span[name(bi, i)] = (min(lo, way[bi]), max(hi, way[bi+1]))
         for bi, (a, b) in enumerate(zip(rings, rings[1:])):
             for i in range(segs):
-                m = mats if isinstance(mats, str) else (mats(bi, i) if callable(mats) else mats[bi])
+                m = name(bi, i); lo, hi = span[m]
                 j = (i+1) % segs
-                if len(a) == 1: self.face([a[0], b[j], b[i]], m)
-                elif len(b) == 1: self.face([a[i], a[j], b[0]], m)
-                elif abs(tws[bi+1] - tws[bi]) < 1e-6: self.face([a[i], a[j], b[j], b[i]], m)
+                va, vb = (way[bi] - lo)/(hi - lo), (way[bi+1] - lo)/(hi - lo)
+                A, Aj = ((i + tws[bi])/segs*urep, va), ((i + 1 + tws[bi])/segs*urep, va)
+                C, Cj = ((i + tws[bi+1])/segs*urep, vb), ((i + 1 + tws[bi+1])/segs*urep, vb)
+                if len(a) == 1: self.face([a[0], b[j], b[i]], m, [A, Cj, C])
+                elif len(b) == 1: self.face([a[i], a[j], b[0]], m, [A, Aj, C])
+                elif abs(tws[bi+1] - tws[bi]) < 1e-6: self.face([a[i], a[j], b[j], b[i]], m, [A, Aj, Cj, C])
                 elif tws[bi+1] > tws[bi]:          # upper ring shifted forward half a step
-                    self.face([a[i], a[j], b[i]], m); self.face([a[j], b[j], b[i]], m)
+                    self.face([a[i], a[j], b[i]], m, [A, Aj, C]); self.face([a[j], b[j], b[i]], m, [Aj, Cj, C])
                 else:                              # upper ring shifted back
-                    self.face([a[i], a[j], b[j]], m); self.face([a[i], b[j], b[i]], m)
+                    self.face([a[i], a[j], b[j]], m, [A, Aj, Cj]); self.face([a[i], b[j], b[i]], m, [A, Cj, C])
         return rings
 
     def ico(self, center, scale, m, subdiv=1, jitter=0.0, rng=None, top_mat=None, top_dot=0.5):
@@ -206,8 +268,10 @@ class Builder:
             dirv = math.cos(a)*u + math.sin(a)*w
             for li, (r, d) in enumerate(corners):
                 loops[li].append(self.v(c + dirv*r*jit + ax*depth*d))
-        for a_, b_ in zip(loops, loops[1:] + loops[:1]):
-            self.bridge(a_, b_, m)
+        sides = (depth, r_out - r_in, depth, r_out - r_in)                # metres across each of the four bands
+        rep = max(1, round(2*math.pi*r_out*self.texels(m)[0]))
+        for a_, b_, wd in zip(loops, loops[1:] + loops[:1], sides):
+            self.bridge(a_, b_, m, uv=(0.0, wd*self.texels(m)[1], rep))
 
     def disc(self, c, axis, r, segs, m, dome=0.0, rot=0.0):
         ax, u, w = basis(axis); c = Vector(c)
@@ -233,7 +297,11 @@ class Builder:
             up = Vector((0, 0, 1))
             rows.append([self.v(p + out*th/2 + up*wj), self.v(p + out*th/2 - up*wj),
                          self.v(p - out*th/2 - up*wj), self.v(p - out*th/2 + up*wj)])
-        for a, b in zip(rows, rows[1:]): self.bridge(a, b, m)
+        run, su = 0.0, self.texels(m)[0]                  # u along the strap in texels, v 0..1 across its outer and inner face
+        for i, (a, b) in enumerate(zip(rows, rows[1:])):
+            L = (Vector(pts[i+1]) - Vector(pts[i])).length; u0, u1 = run*su, (run + L)*su; run += L
+            for k, (v0, v1) in enumerate(((1, 0), (0, 0.05), (0, 1), (1, 0.95))):
+                self.face([a[k], a[(k+1) % 4], b[(k+1) % 4], b[k]], m, [(u0, v0), (u0, v1), (u1, v1), (u1, v0)])
         self.face(rows[0], m); self.face(rows[-1], m)
         return rows
 
@@ -265,14 +333,32 @@ class Builder:
             s = d.cross(n)
             self.box((p0 + p1)/2 + n*height/2, d*(L + width*0.6), s*width, n*height, m)
 
-    def finish(self, name, collection=None, recalc=True):
+    def _write_uvs(self):
+        layer = self.bm.loops.layers.uv.new("UVMap")
+        for f in self.bm.faces:
+            m = self.slots[f.material_index]; known = self.uvs.get(f)
+            if m not in TEXTURES: continue
+            if known:
+                for l in f.loops: l[layer].uv = known[l.vert]
+                continue
+            f.normal_update(); n = f.normal; ax = max(range(3), key=lambda i: abs(n[i]))
+            iu, iv = ((1, 2), (0, 2), (0, 1))[ax]; su, sv = self.texels(m)
+            for l in f.loops: l[layer].uv = (l.vert.co[iu]*su + 0.5, l.vert.co[iv]*sv + 0.5)
+
+    def finish(self, name, collection=None, recalc=True, smooth=None):
         """recalc=False keeps the winding as built (needed for double-sided cards made of two opposite faces).
-        Faces listed in self.keep (e.g. card pairs) keep their winding even when the rest is recalculated."""
+        Faces listed in self.keep (e.g. card pairs) keep their winding even when the rest is recalculated.
+        smooth: angle in degrees; edges flatter than it are shaded smooth, sharper ones stay hard. None = flat shading."""
         if recalc:
             keep = set(getattr(self, "keep", ()))
             bmesh.ops.recalc_face_normals(self.bm, faces=[f for f in self.bm.faces if f not in keep])
+        if any(s in TEXTURES for s in self.slots): self._write_uvs()
+        if smooth is not None:
+            for e in self.bm.edges: e.smooth = e.is_manifold and e.calc_face_angle(math.pi) < math.radians(smooth)
         me = bpy.data.meshes.new(name); self.bm.to_mesh(me); self.bm.free()
-        for f in me.polygons: f.use_smooth = False
+        for f in me.polygons: f.use_smooth = smooth is not None
+        if smooth is not None and hasattr(me, "use_auto_smooth"):          # before Blender 4.1 sharp edges need auto smooth
+            me.use_auto_smooth = True; me.auto_smooth_angle = math.pi
         for s in self.slots: me.materials.append(mat_from(s, self.mats[s]))
         ob = bpy.data.objects.new(name, me); (collection or bpy.context.scene.collection).objects.link(ob)
         return ob
@@ -319,7 +405,7 @@ def export_fbx(path, root):
             use_selection=True, axis_forward='-Z', axis_up='Y',
             global_scale=1.0, apply_unit_scale=True, apply_scale_options='FBX_SCALE_NONE',
             bake_space_transform=True, mesh_smooth_type='FACE', add_leaf_bones=False,
-            object_types={'MESH', 'EMPTY'}, use_mesh_modifiers=True)
+            object_types={'MESH', 'EMPTY'}, use_mesh_modifiers=True, path_mode='STRIP')
     finally:
         for o, t in zip(anchors, temp): o.name = t
         root.location, root.rotation_euler, root.scale = loc, rot, scl
@@ -385,9 +471,13 @@ def render(png_name, preview=None, blend_name=None, res=(1280, 720), volumetrics
     scene.render.resolution_x, scene.render.resolution_y = res
     scene.render.filepath = os.path.join(OUT, png_name)
     scene.render.image_settings.file_format = 'PNG'
-    for eng in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT', 'BLENDER_WORKBENCH'):
-        try: scene.render.engine = eng; break
-        except TypeError: continue
+    if ENGINE == 'CYCLES':
+        scene.render.engine = 'CYCLES'; scene.cycles.device = 'CPU'; scene.cycles.samples = SAMPLES
+        scene.cycles.max_bounces = 3; scene.cycles.use_denoising = False
+    else:
+        for eng in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT', 'BLENDER_WORKBENCH'):
+            try: scene.render.engine = eng; break
+            except TypeError: continue
     if volumetrics:
         try:
             e = scene.eevee

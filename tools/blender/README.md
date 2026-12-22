@@ -1,17 +1,17 @@
 # Procedural assets (Blender)
 
-All scripts run headless from the repo root with Blender 5.2: `blender -b --python tools/blender/<script>.py`
+All scripts run headless from the repo root with Blender 5.2 (or 4.0): `blender -b --python tools/blender/<script>.py`
 (1-3 s each). Every script writes into `tools/blender/out/` (gitignored): one FBX per tier, the raw preview render,
 a `.blend` and a `<name>.log` with tri counts. The preview is also copied next to the scripts as `preview-*-vN.png`
 (committed, 1280x720, Eevee).
 
 | Script | Outputs in `out/` | Committed preview | Pivot | Anchors |
 |---|---|---|---|---|
-| `make_bottle.py` (v5) | `bottle_t1..3.fbx`, `bottles.blend`, `bottles.log` | `preview-bottles-v5.png` | base | `MistAnchor`, `attach` (neck) |
-| `make_bowl.py` (v2) | `bowl_t1..3.fbx`, `bowls.blend`, `bowls.log` | `preview-bowls-v2.png` | base | `attach` (rim, +X) |
+| `make_bottle.py` (v6) | `bottle_t1..3.fbx`, `bottles.blend`, `bottles.log` | `preview-bottles-v6.png` | base | `MistAnchor`, `attach` (neck) |
+| `make_bowl.py` (v3) | `bowl_t1..3.fbx`, `bowls.blend`, `bowls.log` | `preview-bowls-v3.png` | base | `attach` (rim, +X) |
 | `make_plants.py` (v6) | `plant_t1_s1/s2`, `plant_t1_s3_a/b/c`, `plant_t1_flat_a/b/c`, `plant_t2_a..e`, `plant_t2_picked`, `plant_t3_a..e`, `plant_t3_picked` (+ compatibility `plant_t1_s3`, `plant_t1`, `plant_t1_flat`, `plant_t2`, `plant_t3`), `plants.blend`, `plants.log` | `preview-plants-v6.png` | ground (t1: patch centre on the bark) | `PickAnchor`, `EmberAnchor` (t3) |
 | `make_ingredients.py` (v1) | `ingredient_t1..3.fbx`, `ingredients.blend`, `ingredients.log` | `preview-ingredients-v1.png` | base centre (lying as dropped) | `attach` (bounding-box centre) |
-| `make_goggles.py` (v4, round L fit) | `goggles_t1..3.fbx`, `goggles.blend`, `goggles.log` | `preview-goggles-v4.png` | helmet joint `Helmet_attach` | `attach` (joint origin) |
+| `make_goggles.py` (v5, round L fit) | `goggles_t1..3.fbx`, `goggles.blend`, `goggles.log` | `preview-goggles-v5.png` | helmet joint `Helmet_attach` | `attach` (joint origin) |
 
 ## Shared conventions (`common.py`)
 
@@ -31,50 +31,41 @@ a `.blend` and a `<name>.log` with tri counts. The preview is also copied next t
 
 ## Tri counts
 
-| Tier | Bottle (incl. 80-tri mist mesh) | Bowl | Plant | Goggles |
+| Tier | Bottle (incl. 8-tri mist mesh) | Bowl | Plant | Goggles |
 |---|---|---|---|---|
-| 1 | 370 | 297 | 1284 (stages 114 / 546 / 1284; variants see below) | 684 |
-| 2 | 448 | 488 | 484 (variants 316-624, see below) | 1346 |
-| 3 | 560 | 488 | 1196 (variants 567-1292, see below) | 1216 |
+| 1 | 995 | 518 | 1284 (stages 114 / 546 / 1284; variants see below) | 724 |
+| 2 | 539 | 462 | 484 (variants 316-624, see below) | 1318 |
+| 3 | 1021 | 518 | 1196 (variants 567-1292, see below) | 1022 |
 
-# Veil-mead flasks (v5): finished meads
+# Pixel textures (0.5.0 look)
 
-Each FBX holds the flask, a `mist_tN` inner mesh, an empty `MistAnchor` at the mist centre (for the Unity particle
-system) and an empty `attach` at the neck (grip point). Principled Volume does not export to FBX; in Unity the mist
-mesh needs its own material or particles. Labels face Blender -Y.
+`textures.py` paints every texture procedurally (numpy, deterministic per name): posterised colour ramps, tileable noise, wood
+grain, twine, stitches, runes, glowing cracks. A script registers one with `common.texture(<material>, paint(...), density)`;
+it is written to `out/textures/<material>.png` (`<material>_e.png` = emission map), `make models` copies it to
+`Assets/Textures/`, and `AssetSetup` assigns it to the material of the same name (point filter, uncompressed, white `_Color`).
 
-| Tier | Name | Height | Look |
-|---|---|---|---|
-| 1 | Faint Veil | 0.16 m | squat moss-green flask, tan cork, 2 twine rings |
-| 2 | Deep Veil | 0.22 m | steel-blue, iron neck band, iron-capped cork, dark leather label band with a raised bone-white Hagalaz rune |
-| 3 | Shadow Veil | 0.26 m | 8-panel violet cut-glass decanter (triangle facets on the lower bevel and shoulder) on a slim silver goblet foot, silver plaque with a dark Ansuz rune, silver neck band, stopper and dark crystal |
+- Texel size: about 12 mm in game for bottles and bowls (a vanilla item stand shows about 20 texels across), 4 mm for the goggles.
+- UVs: `lathe`, `tube`, `ribbon`, `ring` and `bridge` lay them along the shape; other faces are projected with the material's density.
+- `Builder.finish(name, smooth=angle)` shades edges flatter than `angle` smooth. Without it (plants, ingredients) nothing changes.
+- Shine is painted: metallic stays 0, because metal turned flat white or black in the game's light.
+- Without a display or GPU: `IP_RENDER=CYCLES IP_SAMPLES=24 blender -b --python ...` renders the preview on the CPU. The bottle,
+  bowl and goggles files of 0.5.0 were built with Blender 4.0; the scripts also keep to the API of 5.2.
 
-Knobs at the top of `make_bottle.py`:
-1. `TIERS[...]`: `profile_points` (radius, height[, twist]) and `parts` per material in metres; `segs`, `rot`,
-   `jitter`, `attach_z`, `label` (`band`: `cols`, `z0`, `z1`; `plaque`: `width`, `thick`; both: `rune`, `rune_size`,
-   `rune_mat`); `SEED`.
-2. Runes: `RUNES` (strokes in a -1..1 box), `RUNE_WIDTH`, `RUNE_HEIGHT`, `LABEL_OFFSET`.
-3. Mist: `MIST_FILL`, `MIST_INSET`, `MIST_DENSITY`, `MIST_ANISOTROPY`, per-tier `mist_emit`.
-4. Colours: per-tier `glass`, the `MATS` table, `GLASS_ALPHA`, `GLASS_ROUGH`, `BASE_DARKEN`.
+# Veil-mead flasks (v6): finished meads
 
-# Mead bases (v2): unfermented
+| Tier | Height | Look |
+|---|---|---|
+| 1 Faint Veil | 0.156 m | dumpy hand-blown green flask in a twine sling, cork |
+| 2 Deep Veil | 0.213 m | blue-glazed stoneware jug over raw clay, iron collar, stitched leather strap with a branded Hagalaz rune |
+| 3 Shadow Veil | 0.246 m | dark violet flask in a cage of tarnished silver, rune belt (Ansuz in front), silver stopper |
 
-A shallow turned wooden bowl in the manner of the vanilla mead bases, 0.14 m across and 0.062 m to the rim, about
-70 % full of a murky opaque brew in the tier hue (no mist, no glow). The brew surface shows 2-3 thin spiral swirl
-ribbons in a lighter tint of the brew (like stirred cream), lifted 0.8 mm, and a faint concentric ripple ring. No
-spoon, stick or floating bits. Outer faces alternate two wood shades per column (grain), the inside is darker
-(stained). Pivot at the base centre, `attach` on the rim at +X.
+`mist_tN` is an 8-triangle mesh whose material colour tints the cork wisp (`ModelPrefabs.AddMist`); its renderer is disabled.
+Knobs: `TIERS` (glass profile, `segs`, `wobble`, `attach_z`), `tier1`/`tier2`/`tier3` (bindings), the colour ramps, `SMOOTH`, `DENSITY`.
 
-| Tier | Look |
-|---|---|
-| 1 | rough 9-sided bowl with per-vertex unevenness, pale wood, moss-green brew, 2 swirls |
-| 2 | smoother 12-sided bowl with a carved dark bead ring under the rim, steel-blue brew, 3 swirls |
-| 3 | dark wood 12-sided bowl with a silver rim band, dark violet brew, 3 swirls |
+# Mead bases (v3): unfermented
 
-Knobs at the top of `make_bowl.py`: `FILL`, `LIQUID_SINK`, `SWIRL_W` (start/end width), `SWIRL_H`, `SWIRL_SEGS`,
-`SWIRL_TURN`, `RIPPLE_R`, `RIPPLE_W`, `RIPPLE_SEGS`, `SEED`, the `MATS` table (`bowl_swirl_tN`, `bowl_ripple_tN` are
-the tints), and per tier `segs`, `rot`, `vjitter` (unevenness), `grain` (share of dark columns), `profile` with
-`rim`/`inner` indices, `carve` (band range), `silver` (rim band profile), `swirls`, `attach_side`.
+One profile for all tiers, `wobble` and `z_jitter` make it more or less rough. Tier 1 pale wood with twine, tier 2 with a stitched
+leather binding, tier 3 bog oak with a silver rune rim. Brew, swirl and foam are one painted disc texture. `attach` on the rim at +X.
 
 # Ingredient plants (v6)
 
@@ -176,7 +167,7 @@ Knobs at the top of `make_ingredients.py`: `SEED`, `MATS`, `T1` (`strands`, `len
 # Veil goggles (v4): fitted to the vanilla head
 
 Outputs `goggles_t1/t2/t3.fbx`, `preview-goggles.png`, `goggles.blend`, `goggles.log`; the preview is copied to
-`tools/blender/preview-goggles-v4.png`: the three goggles on the exported player head (grey), front row and 3/4 row.
+`tools/blender/preview-goggles-v5.png`: the three goggles on the exported player head (grey), front row and 3/4 row.
 Pivot = the vanilla helmet joint `Helmet_attach` (under the Head bone), so the vanilla attach places them on the head;
 each FBX has an `attach` empty at that origin. Blender frame: the wearer faces -Y, right eye at -X, Z up.
 
@@ -232,7 +223,7 @@ Measured (joint space, Blender axes, metres; `goggles.log` prints them on every 
 
 Knobs at the top of `make_goggles.py`:
 1. Fit: `REF_ALIGN`, `EYE`, `RAISE_12`, `RIM_GAP`, `TILT_MAX`, `STRAP_OFF`, `STRAP_Z`, `MASK_CLEAR` (and `head_fit.json`).
-2. `MATS`: colour, roughness, metallic, emission, alpha (`bronze`, `amber_lens`, `silver`, `crystal_lens`, `flametal`, `obsidian_lens`, `ember_rim`, `rune_inlay` ...).
+2. `MATS`: colour, roughness, metallic, emission, alpha (`bronze`, `amber_glass`, `silver`, `crystal_glass`, `flametal`, `obsidian_lens`, `ember_rim`, `rune_inlay` ...).
 3. `T1`: rim segments/radii/depth/`jitter`, strap size, `lens_r`, `lens_dome`, `lens_back`, `clamps` (angles), `buckle_at` (strap point). `T2`: the same plus `bezel_r`, `fur_tufts`, `fur_len`.
    `T3`: `mask_span` (degrees round the head), `mask_z` (relative to the eyes), thickness, `lens_r`, strap, `plates` (degrees back from each
    mask edge), `plate_len`, `rivets`, `rune_z`, `rune_h`, `crest_w`, `crest_h`.
