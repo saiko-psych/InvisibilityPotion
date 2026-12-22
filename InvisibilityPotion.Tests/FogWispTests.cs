@@ -64,7 +64,7 @@ public class FogWispTests
         Assert.Equal(means.Count, new HashSet<float>(means).Count);
     }
 
-    /// <summary>Expected opacity of the body cloud at the feet stays below the old soft cloud's, tier II above tier I.</summary>
+    /// <summary>Expected opacity of the body cloud at the feet stays below the old soft cloud's; tier II has none, tier III next to none.</summary>
     [Fact]
     public void Wisps_StayLighterThanTheOldCloud()
     {
@@ -74,7 +74,7 @@ public class FogWispTests
         double Load(int t) { var s = FogSettings.Defaults(t); return FogSettings.AnchorNames.Sum(a => (double)s.InnerRateFactor(a)) * s.Rate * s.Lifetime * s.Alpha * s.Size * s.Size * mean; }
         double Old(float rate, float life, float alpha, float size) => 13 * rate * life * alpha * size * size * FogSprite.MeanDiscAlpha;
         Assert.True(Load(1) < Old(7f, 2.4f, 0.12f, 1.1f), $"{Load(1)} vs {Old(7f, 2.4f, 0.12f, 1.1f)}");
-        Assert.True(Load(2) < Old(9f, 2.6f, 0.14f, 1.2f), $"{Load(2)} vs {Old(9f, 2.6f, 0.14f, 1.2f)}");
-        Assert.True(Load(2) > Load(1) * 1.3);
+        Assert.Equal(0, Load(2));   // revision 16: the fog banks hide the player, a cloud on the body would show them
+        Assert.InRange(Load(3), Load(1) * 0.005, Load(1) * 0.05);
     }
 }

@@ -77,6 +77,7 @@ namespace InvisibilityPotion.Visuals
 #if DEBUG
             if (FogVeil.AutoDumpAt >= 0f && Time.time >= FogVeil.AutoDumpAt) AutoFogDump();
 #endif
+            FogVeil.AnimateHaze(Time.time);
             _timer += Time.deltaTime;
             if (_timer < 0.25f) return;
             _timer = 0f;
