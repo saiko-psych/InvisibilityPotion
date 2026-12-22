@@ -809,3 +809,6 @@ Built without Unity and the game. First: `make unity-setup`, `make bundle` (comm
 - [ ] The wisps differ from each other. If every puff shows four small wisps in a square, the shader ignores the texture sheet: report it
 - [ ] Veil fog at night, by a fire and in rain: neither glowing nor black; walking and running: the wisps follow the body
 - [ ] T1: the wide fog is still smooth and still visible by day in its darker grey
+- [ ] End warning, each tier: in the last 10 s the real body shows and the fog vanishes seven times for about a quarter of a second, faster towards the end; after the end body, hair, armour, held items and shadow are normal. Also: change armour during the last 10 s, and get hit in the last 10 s (T2)
+- [ ] End warning with a second player (T2; T3 with the Allfather's Eye): they see no flicker. `[Veil] EndWarning = false`: no flicker
+- [ ] German: set the game to German; items, effects, plants, pieces and messages are German with correct umlauts, nothing in square brackets, no line too long for its box. Compare the terms with the vanilla ones: Metmischung, Aschenlande, Gebirge, Flammenmetall, bestellter Boden (from fan guides, not from the game files)

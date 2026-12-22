@@ -27,6 +27,8 @@ namespace InvisibilityPotion.Config
         public static event Action Changed;
 
         /// <summary>[Veil] PotionVfxSource: vanilla mead prefab whose start/stop effects the potions use (read at item registration).</summary>
+        /// <summary>[Veil] EndWarning (0.5.0).</summary>
+        public static bool EndWarning => _lookEntries.TryGetValue("EndWarning", out var e) && ((ConfigEntry<bool>)e).Value;
         public static string PotionVfxSource => _lookEntries.TryGetValue("PotionVfxSource", out var e) ? ((ConfigEntry<string>)e).Value : Items.PotionVfx.DefaultSource;
 
         /// <summary>The tier's fog/look settings from [Fog.TierN]. A fresh object per Refresh; FogVeil clones it for live tuning.</summary>
@@ -65,6 +67,7 @@ namespace InvisibilityPotion.Config
             BindLook(FogSection, "FogAlphaMode", FogAlphaMode.Both.ToString(),
                      FogSettings.Readme + "\n\nFogAlphaMode: where the fog alpha goes (all tiers): Both (split between material and particle colour), Material or Vertex");
             for (var t = 1; t <= 3; t++) BindFogTier(t);
+            BindLook(VeilSection, "EndWarning", true, "Your veil flickers in its last 10 seconds as a warning. Only you see it: other players and enemies notice nothing");
             BindLook(VeilSection, "GhostColor", "0.75,0.8,0.9,1", "Colour of the Ghost body mode as r,g,b,a (_Color; the shader is alpha-tested, low alpha may cut the body away)");
             BindLook(VeilSection, "GhostEmission", 0.25f, "Multiplier on the Ghost material's glow (_EmissionColor); 1 = vanilla ghost glow");
             BindLook(VeilSection, "ShadowColor", "0,0,0,0.12", "Colour of the Shadow body mode as r,g,b,a (_Color of a copy of the vanilla ShadowPerson material, transparent; alpha = opacity)");

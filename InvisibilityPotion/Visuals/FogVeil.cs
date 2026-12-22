@@ -168,6 +168,7 @@ namespace InvisibilityPotion.Visuals
             public BodyVeilMode Requested;
             public BodyVeilMode Effective;
             public bool FogWanted;
+            public bool Gap;   // end warning: the real body is shown and the fog hidden for a moment (SetGap)
             public float BuiltAt;   // Time.time of the (re)build; the Debug dump prints the veil's age to expose rebuild loops
             public readonly List<FogEmitter> Fog = new List<FogEmitter>();
             public readonly List<Material> FogMaterials = new List<Material>();   // per-veil instances (inner, outer), destroyed on Remove
@@ -212,7 +213,7 @@ namespace InvisibilityPotion.Visuals
             if (_snapshots.TryGetValue(p, out var existing) && existing.Tier == tier && existing.IsLocal == isLocal && existing.ForceHide == forceHide
                 && existing.Version == Version && existing.Requested == requested && existing.FogIntact())
             {
-                ApplyBody(p, existing);   // idempotent: originals are recorded once, values derived from them
+                if (!existing.Gap) ApplyBody(p, existing);   // idempotent: originals are recorded once, values derived from them
                 UpdateFogColor(existing);
                 return;
             }
@@ -1943,33 +1944,7 @@ namespace InvisibilityPotion.Visuals
             List<string> vanillaParticles = null;   // vanilla particle renderers hidden by a swap mode and shown again (summary line)
             try
             {
-                foreach (var kv in snap.Cutoffs) if (kv.Key != null) kv.Key.SetFloat(CutoffId, kv.Value);
-                foreach (var kv in snap.Colors) if (kv.Key != null) kv.Key.SetColor(ColorId, kv.Value);
-                foreach (var kv in snap.Shadows) if (kv.Key != null) kv.Key.shadowCastingMode = kv.Value;
-                var body = p.m_visEquipment != null ? p.m_visEquipment.m_bodyModel : null;
-                foreach (var kv in snap.SharedMaterials)
-                {
-                    if (kv.Key == null) continue;   // destroyed (old armour piece): nothing to restore
-                    try
-                    {
-                        if (kv.Key == body && snap.Effective == BodyVeilMode.Spirit) CarryBodyChanges(kv.Key, kv.Value, snap);
-                        // Vanilla replaced the materials since the swap (they no longer hold one of ours): keep vanilla's, restoring
-                        // the snapshot would bring back stale ones.
-                        if (!HoldsOurMaterial(kv.Key)) continue;
-                        kv.Key.sharedMaterials = kv.Value;
-                    }
-                    catch (Exception e)
-                    {
-                        // One failing renderer must not leave the others in the swapped state.
-                        Plugin.Log.LogError($"veil remove: restoring renderer '{kv.Key.name}' failed: {e}");
-                    }
-                }
-                foreach (var r in snap.Hidden)
-                {
-                    if (r == null) continue;
-                    r.enabled = true;
-                    if (r is ParticleSystemRenderer) (vanillaParticles ?? (vanillaParticles = new List<string>())).Add(r.name);
-                }
+                vanillaParticles = RestoreBody(p, snap);
             }
             catch (Exception e)
             {
@@ -1983,6 +1958,65 @@ namespace InvisibilityPotion.Visuals
                 Plugin.Log.LogInfo($"veil removed T{snap.Tier} on {p.GetPlayerName()}: {destroyed} emitters destroyed, {swept} strays swept" +
                                    (vanillaParticles != null ? $", {vanillaParticles.Count} vanilla particle renderers shown again ({string.Join(", ", vanillaParticles)})" : ""));
             }
+        }
+
+        /// <summary>
+        /// Gives every body renderer its original look back and forgets it, so ApplyBody can start afresh. Returns the names of the
+        /// vanilla particle renderers shown again, or null.
+        /// </summary>
+        private static List<string> RestoreBody(Player p, Snapshot snap)
+        {
+            List<string> vanillaParticles = null;
+            foreach (var kv in snap.Cutoffs) if (kv.Key != null) kv.Key.SetFloat(CutoffId, kv.Value);
+            foreach (var kv in snap.Colors) if (kv.Key != null) kv.Key.SetColor(ColorId, kv.Value);
+            foreach (var kv in snap.Shadows) if (kv.Key != null) kv.Key.shadowCastingMode = kv.Value;
+            var body = p.m_visEquipment != null ? p.m_visEquipment.m_bodyModel : null;
+            foreach (var kv in snap.SharedMaterials)
+            {
+                if (kv.Key == null) continue;   // destroyed (old armour piece): nothing to restore
+                try
+                {
+                    if (kv.Key == body && snap.Effective == BodyVeilMode.Spirit) CarryBodyChanges(kv.Key, kv.Value, snap);
+                    // Vanilla replaced the materials since the swap (they no longer hold one of ours): keep vanilla's, restoring
+                    // the snapshot would bring back stale ones.
+                    if (!HoldsOurMaterial(kv.Key)) continue;
+                    kv.Key.sharedMaterials = kv.Value;
+                }
+                catch (Exception e)
+                {
+                    // One failing renderer must not leave the others in the swapped state.
+                    Plugin.Log.LogError($"veil remove: restoring renderer '{kv.Key.name}' failed: {e}");
+                }
+            }
+            foreach (var r in snap.Hidden)
+            {
+                if (r == null) continue;
+                r.enabled = true;
+                if (r is ParticleSystemRenderer) (vanillaParticles ?? (vanillaParticles = new List<string>())).Add(r.name);
+            }
+            snap.Cutoffs.Clear();
+            snap.Colors.Clear();
+            snap.Shadows.Clear();
+            snap.SharedMaterials.Clear();
+            snap.Hidden.Clear();
+            return vanillaParticles;
+        }
+
+        /// <summary>
+        /// End warning (0.5.0, <see cref="VeilWarning"/>): in a gap the real body is shown and the veil's fog is hidden, on this screen
+        /// only. The hidden state (ZDO) does not change, so enemies and other players notice nothing. Called every frame.
+        /// </summary>
+        public void SetGap(Player p, bool gap)
+        {
+            if (p == null || !_snapshots.TryGetValue(p, out var snap) || snap.Gap == gap) return;
+            snap.Gap = gap;
+            foreach (var e in snap.Fog)
+            {
+                var psr = e.Go != null ? e.Go.GetComponent<ParticleSystemRenderer>() : null;
+                if (psr != null) psr.enabled = !gap;   // the particles live on
+            }
+            if (gap) RestoreBody(p, snap);
+            else ApplyBody(p, snap);
         }
 
         /// <summary>True when one of the renderer's materials is a veil material (ip_ghost, ip_shadow, ip_distortion_tN, ip_haze_tN, ip_spirit) or a clone of one.</summary>
@@ -2013,7 +2047,7 @@ namespace InvisibilityPotion.Visuals
         /// <summary>Re-applies the body mode after <see cref="SuspendBody"/>: the body (and new armour renderers) are snapshotted and swapped again.</summary>
         public void ResumeBody(Player p)
         {
-            if (p == null || !_snapshots.TryGetValue(p, out var snap)) return;
+            if (p == null || !_snapshots.TryGetValue(p, out var snap) || snap.Gap) return;
             ApplyBody(p, snap);
         }
 

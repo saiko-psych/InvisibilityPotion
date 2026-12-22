@@ -78,10 +78,27 @@ namespace InvisibilityPotion.Visuals
             if (FogVeil.AutoDumpAt >= 0f && Time.time >= FogVeil.AutoDumpAt) AutoFogDump();
 #endif
             FogVeil.AnimateHaze(Time.time);
+            UpdateEndWarning();
             _timer += Time.deltaTime;
             if (_timer < 0.25f) return;
             _timer = 0f;
             Refresh();
+        }
+
+        /// <summary>The local player's veil flickers before it ends. Remote veils never do: that would give a hidden player away.</summary>
+        private void UpdateEndWarning()
+        {
+            var p = Player.m_localPlayer;
+            if (p == null || !_veil.HasVeil(p)) return;
+            try
+            {
+                var effect = PluginConfig.EndWarning ? Effects.SE_Invisibility.ActiveOn(p) : null;
+                _veil.SetGap(p, effect != null && VeilWarning.InGap(effect.Remaining));
+            }
+            catch (Exception e)
+            {
+                if (_loggedErrors.Add("warning" + e.GetType().Name + e.Message)) Plugin.Log.LogError($"veil end warning failed: {e}");
+            }
         }
 
         /// <summary>

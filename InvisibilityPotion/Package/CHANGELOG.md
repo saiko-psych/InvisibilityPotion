@@ -12,6 +12,8 @@
 - Deep Veil: a large field of separate fog banks instead of one cloud with you in its middle. The banks stay where they are, new ones appear around you and ahead of you, and you stand on the flank of one of them, so the fog no longer tells where you are. The fog on your body and at your feet is gone for the same reason. In your own view your banks are fainter (`OuterSelfAlpha`), so you still see enemies. Running through open ground covers you less than standing or sneaking.
 - Shadow Veil: almost invisible. The body only bends the light behind it (new body mode `Haze`) instead of showing as a see-through figure in the sun, casts no shadow, with now and then a thin dark wisp.
 - **Your own changes in `[Fog.Tier1]`, `[Fog.Tier2]` and `[Fog.Tier3]` are reset once**, and `BodyVeilMode = Distortion` of tier II and III becomes `Haze`; the old values are written to `BepInEx/LogOutput.log`. The former look: Faint Veil `FogMaterial = soft`, `Rate = 7`, `Size = 1.1`, `Alpha = 0.12`, `SpreadX/Y/Z = 1/0.6/1`, `Color = 0.55,0.57,0.6`; Deep Veil `OuterShape = Volume` and `BodyVeilMode = Distortion`; Shadow Veil `Enabled = false` and `BodyVeilMode = Distortion`.
+- Your veil flickers in its last 10 seconds, so you know when it ends. Only you see it: other players and enemies notice nothing. Off with `[Veil] EndWarning = false`.
+- German translation of all items, effects, plants and messages; it follows the language set in the game.
 - New status icons, painted like the item art. The Veil Cooldown shows a grey flask, like the vanilla mead cooldowns.
 - Server and clients need the same 0.5.x version.
 
