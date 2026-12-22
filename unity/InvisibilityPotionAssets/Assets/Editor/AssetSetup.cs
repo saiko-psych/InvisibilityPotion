@@ -276,6 +276,7 @@ public static class AssetSetup
             // Cut-out cards (ingredients) are single quads: visible from both sides.
             var cutout = (AssetImporter.GetAtPath(TextureDir + "/" + src.name + ".png") as TextureImporter)?.alphaSource == TextureImporterAlphaSource.FromInput;
             if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", cutout ? 0f : 2f);
+            if (mat.HasProperty("_TwoSidedNormals")) mat.SetFloat("_TwoSidedNormals", cutout ? 1f : 0f);
             mat.SetFloat("_Cutoff", 0.5f);
             mat.SetFloat("_Metallic", 0f);               // shine is painted; metal turned flat white or black in game light
             mat.SetFloat("_Glossiness", _roughness.TryGetValue(src.name, out var rough) ? Mathf.Clamp01(1f - rough) * 0.6f : 0.1f);
@@ -299,6 +300,7 @@ public static class AssetSetup
                 mat.SetFloat(prop, value);
             }
             mat.SetFloat("_Cull", 0f);
+            mat.SetFloat("_TwoSidedNormals", 1f);   // petals have no cut-out texture but are single faces too
             mat.SetFloat("_Cutoff", 0.5f);
             wind = " wind " + string.Join(" ", Wind.Select(w => w.name + " " + mat.GetFloat(w.name)));
         }

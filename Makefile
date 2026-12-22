@@ -37,7 +37,7 @@ package: ## Build Release and zip the Thunderstore package (refuses while Valhei
 
 # Proves the code compiles against the newest Jötunn (API superset of the pinned 2.30.0); nothing is deployed or packaged
 # (IP_SKIP_PUBLISH: the Release publish step used to copy this build into Package/ and rebuild the Thunderstore zip).
-JOTUNN_LATEST ?= 2.30.2
+JOTUNN_LATEST ?= 2.30.3
 compat-check: ## Compile Release against JOTUNN_LATEST into build/compat (no deploy)
 	dotnet build InvisibilityPotion/InvisibilityPotion.csproj -c Release -nologo -v minimal -p:JotunnVersion=$(JOTUNN_LATEST) -p:IP_SKIP_PUBLISH=1 -p:OutDir=$(CURDIR)/build/compat/bin/
 	@dotnet restore InvisibilityPotion/InvisibilityPotion.csproj -v quiet > /dev/null   # back to the pinned version for the next normal build

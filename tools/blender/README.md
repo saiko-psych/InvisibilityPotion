@@ -72,7 +72,7 @@ leather binding, tier 3 bog oak with a silver rune rim. Brew, swirl and foam are
 Foliage is made of cut-out cards, like vanilla bushes and ferns: a few quads, the leaf shape sits in the alpha channel of the
 texture (`textures.lichen`, `beard`, `leaf`, `frond`). `AssetSetup` keeps the alpha, preserves its coverage in the mip levels and
 switches culling off, so one quad is visible from both sides. Material names with strand, leaf, petal or frond get
-`Custom/Vegetation` (wind). Glowing parts stay solid meshes on `Custom/Creature`, because `Custom/Vegetation` has no verified emission.
+`Custom/Vegetation` (wind). Glowing parts stay solid meshes on `Custom/Creature`, because their emission is verified there. `Custom/Vegetation` also declares `_EmissiveTex`/`_EmissionColor` (Jötunn shader list, 2026-12-22), untested here.
 
 | Tier | Name | Look |
 |---|---|---|
